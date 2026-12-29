@@ -11,8 +11,8 @@
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,Tahoma,sans-serif;background:#f1f5f9;color:#0f172a;font-size:16px}
 header{background:#0f766e;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
 main{max-width:620px;margin:auto;padding:12px 12px 90px}
-input,select,button{font:inherit;border-radius:10px;border:1px solid #cbd5e1;padding:11px;background:#fff;color:inherit}
-input,select{width:100%;margin:5px 0}button{cursor:pointer}
+input,select,textarea,button{font:inherit;border-radius:10px;border:1px solid #cbd5e1;padding:11px;background:#fff;color:inherit}
+input,select,textarea{width:100%;margin:5px 0}button{cursor:pointer}
 .primary{background:#0f766e;color:#fff;border:0;width:100%;margin-top:10px;font-weight:700}
 .chips{display:flex;gap:6px;margin:8px 0}.chips button{flex:1}.chips button.on{background:#ccfbf1;border-color:#0f766e;font-weight:700}
 .card{background:#fff;border-radius:12px;padding:12px;margin:8px 0;border-right:6px solid #f59e0b}
@@ -41,6 +41,10 @@ nav button{flex:1;border:0;border-radius:0;padding:14px 4px}nav button.on{color:
     <datalist id="names"></datalist>
     <input id="phone" type="tel" placeholder="رقم الموبايل 01xxxxxxxxx" required autocomplete="off">
     <label>فرع المتابعة<select id="branch"></select></label>
+    <div class="chips" id="how">
+      <button type="button" data-p="0" class="on">المريض في العيادة</button>
+      <button type="button" data-p="1">حجز بالتليفون</button>
+    </div>
     <div class="chips" id="chips">
       <button type="button" data-d="7" class="on">أسبوع</button>
       <button type="button" data-d="14">أسبوعين</button>
@@ -60,6 +64,14 @@ nav button{flex:1;border:0;border-radius:0;padding:14px 4px}nav button.on{color:
 
 <section id="missed" hidden>
   <select class="filter"></select>
+  <div class="chips" id="lists">
+    <button type="button" data-l="0" class="on">فاتهم الميعاد</button>
+    <button type="button" data-l="1">غايب من شهر</button>
+    <button type="button" data-l="2">غايب من شهرين</button>
+  </div>
+  <div id="offerBox" hidden>
+    <label>رسالة القايمة دي (اكتب العرض هنا، و {الاسم} بيتغير لاسم المريض)<textarea id="offer" rows="4"></textarea></label>
+  </div>
   <input id="search" placeholder="بحث بالاسم أو الرقم">
   <div id="missedList"></div>
 </section>
@@ -109,7 +121,27 @@ const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const app=initializeApp(firebaseConfig), auth=getAuth(app);
 const db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
 
-let me=null, data={}, unsubs=[], days=7;
+let me=null, data={}, unsubs=[], days=7, list_=0, byPhone=false;
+const DEFAULT_MSG={
+  1:"أهلاً {الاسم}، مع حضرتك عيادة دكتور أحمد. بقالنا فترة ما شفناش حضرتك وحابين نطمن عليك. تحب نحجز لك ميعاد؟",
+  2:"أهلاً {الاسم}، وحشتنا! مع حضرتك عيادة دكتور أحمد. عاملين لحضرتك عرض خاص لو رجعت تتابع معانا. تحب نحجز لك ميعاد؟"
+};
+// الرسالة بتتحفظ على نفس الموبايل
+const getMsg=l=>{try{return localStorage.getItem("msg"+l)||DEFAULT_MSG[l]}catch{return DEFAULT_MSG[l]}};
+const daysSince=s=>Math.round((Date.parse(today())-Date.parse(s))/864e5);
+
+// كل مريض مرة واحدة: آخر حضور ليه، ومعندوش ميعاد جاي
+function absentees(list){
+  const people={};
+  for(const a of list){
+    const p=people[a.phone+"|"+a.name]??={last:"",upcoming:false,rec:a,offer:""};
+    for(const d of [a.visit,a.attendedOn]) if(d&&d>p.last)p.last=d;
+    if(a.status==="pending"&&a.date>=today())p.upcoming=true;
+    if(a.date>p.rec.date)p.rec=a;
+    if(a.offerSent&&a.offerSent>p.offer)p.offer=a.offerSent;
+  }
+  return Object.values(people).filter(p=>p.last&&!p.upcoming);
+}
 
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const plus=n=>{const d=new Date();d.setDate(d.getDate()+n);return iso(d)};
@@ -157,9 +189,9 @@ function start(){
   $("#date").value=today();
   $("#nav").hidden=$("#out").hidden=false;
   tab("add");preview();
-  // آخر 90 يوم وكل المواعيد الجاية
+  // آخر سنة وكل المواعيد الجاية
   for(const g of new Set(keys.map(k=>BRANCHES[k].group))){
-    unsubs.push(onSnapshot(query(collection(db,"groups",g,"appointments"),where("date",">=",plus(-90))),
+    unsubs.push(onSnapshot(query(collection(db,"groups",g,"appointments"),where("date",">=",plus(-365))),
       s=>{data[g]=s.docs.map(d=>({...d.data(),id:d.id,group:g}));render()},fail));
   }
   if(me.admin) unsubs.push(onSnapshot(collection(db,"users"),s=>{
@@ -180,6 +212,8 @@ const preview=()=>$("#preview").textContent=followDate()?"ميعاد المتا�
 function setDays(n){days=n;$$("#chips button").forEach(b=>b.classList.toggle("on",+b.dataset.d===n));$("#custom").hidden=n!==0;$("#custom").min=plus(1);preview()}
 $$("#chips button").forEach(b=>b.onclick=()=>setDays(+b.dataset.d));
 $("#custom").onchange=preview;
+function setHow(v){byPhone=v;$$("#how button").forEach(b=>b.classList.toggle("on",!!+b.dataset.p===v))}
+$$("#how button").forEach(b=>b.onclick=()=>setHow(!!+b.dataset.p));
 
 $("#name").onchange=()=>{const p=all().find(a=>a.name===$("#name").value.trim());if(p&&!$("#phone").value)$("#phone").value=p.phone};
 $("#phone").onchange=()=>{const p=all().find(a=>a.phone===digits($("#phone").value));if(p&&!$("#name").value)$("#name").value=p.name};
@@ -191,11 +225,11 @@ $("#addForm").onsubmit=e=>{
   if(!/^01\d{9}$/.test(phone))return toast("رقم الموبايل لازم 11 رقم ويبدأ بـ 01");
   if(!date||date<=today())return toast("اختار تاريخ بعد النهارده");
   const group=BRANCHES[branch].group, here=me.admin?branch:me.branch;
-  // الحالة جت النهارده، فأي ميعاد قديم مفتوح ليها يتقفل على إنه حضر
-  (data[group]||[]).filter(a=>a.status==="pending"&&a.phone===phone&&a.name===name)
+  // لو الحالة في العيادة (مش حجز تليفون)، فأي ميعاد قديم مفتوح ليها يتقفل على إنه حضر
+  if(!byPhone)(data[group]||[]).filter(a=>a.status==="pending"&&a.phone===phone&&a.name===name)
     .forEach(a=>updateDoc(ref(a),{status:"attended",attendedOn:today(),attendedBranch:here}).catch(fail));
-  addDoc(collection(db,"groups",group,"appointments"),{name,phone,branch,date,status:"pending",visit:today(),contacted:""}).catch(fail);
-  e.target.reset();if(!me.admin)$("#branch").value=me.branch;setDays(7);
+  addDoc(collection(db,"groups",group,"appointments"),{name,phone,branch,date,status:"pending",visit:byPhone?"":today(),contacted:""}).catch(fail);
+  e.target.reset();if(!me.admin)$("#branch").value=me.branch;setDays(7);setHow(false);
   toast(`اتسجل ${name} يوم ${show(date)}`);
 };
 
@@ -209,6 +243,17 @@ function card(a){
   <button data-a="next">متابعة جديدة</button><button data-a="edit">تعديل</button><button data-a="del">حذف</button></div></div>`;
 }
 
+function absentCard(p){
+  const a=p.rec;
+  // لو اتبعتله عرض من قبل ما يحضر آخر مرة، ما يتحسبش
+  const sent=p.offer>p.last?p.offer:"";
+  return `<div class="card missed"><b>${esc(a.name)}</b>
+  <small>${esc(a.phone)} · ${BRANCHES[a.branch].name}</small>
+  <small>آخر حضور ${show(p.last)} · بقاله ${daysSince(p.last)} يوم${sent?" · اتبعتله عرض "+show(sent)+" ✅":""}</small>
+  <div class="acts" data-id="${a.id}" data-g="${a.group}">
+  <button data-a="offer">واتساب</button><button data-a="next">متابعة جديدة</button></div></div>`;
+}
+
 function render(){
   if(!me)return;
   const list=all();
@@ -218,9 +263,25 @@ function render(){
   const count=s=>day.filter(a=>state(a)===s).length;
   $("#dayList").innerHTML=day.length?`<p>الإجمالي ${day.length} · حضر ${count("attended")} · منتظر ${count("pending")} · مجاش ${count("missed")}</p>`+day.map(card).join(""):"<p>مفيش مواعيد في اليوم ده</p>";
   const q=$("#search").value.trim(), qd=digits(q);
-  const miss=list.filter(a=>state(a)==="missed"&&byBranch("missed",a)&&(!q||a.name.includes(q)||(qd&&a.phone.includes(qd)))).sort((a,b)=>b.date.localeCompare(a.date));
-  $("#missedList").innerHTML=`<p>عدد المتغيبين: ${miss.length} (آخر 90 يوم)</p>`+miss.map(card).join("");
+  const match=a=>byBranch("missed",a)&&(!q||a.name.includes(q)||(qd&&a.phone.includes(qd)));
+  $("#offerBox").hidden=!list_;
+  if(!list_){
+    const back=a=>list.some(x=>x.phone===a.phone&&x.name===a.name&&((x.status==="pending"&&x.date>=today())||x.visit>a.date||x.attendedOn>a.date));
+    const miss=list.filter(a=>state(a)==="missed"&&!back(a)&&a.date>=plus(-90)&&match(a)).sort((a,b)=>b.date.localeCompare(a.date));
+    $("#missedList").innerHTML=`<p>عدد المتغيبين: ${miss.length} (آخر 90 يوم)</p>`+miss.map(card).join("");
+  }else{
+    const gone=absentees(list).filter(p=>{const n=daysSince(p.last);return (list_===1?n>=30&&n<60:n>=60)&&match(p.rec)})
+      .sort((a,b)=>b.last.localeCompare(a.last));
+    $("#missedList").innerHTML=`<p>العدد: ${gone.length}</p>`+gone.map(absentCard).join("");
+  }
 }
+$$("#lists button").forEach(b=>b.onclick=()=>{
+  list_=+b.dataset.l;
+  $$("#lists button").forEach(x=>x.classList.toggle("on",x===b));
+  if(list_)$("#offer").value=getMsg(list_);
+  render();
+});
+$("#offer").oninput=()=>{try{localStorage.setItem("msg"+list_,$("#offer").value)}catch{}};
 $("#date").onchange=render;$("#search").oninput=render;
 
 $("main").addEventListener("click",e=>{
@@ -228,13 +289,19 @@ $("main").addEventListener("click",e=>{
   if(b.dataset.off){if(confirm("توقف الحساب ده؟"))deleteDoc(doc(db,"users",b.dataset.off)).catch(fail);return}
   if(!b.dataset.a)return;
   const box=b.parentElement, a=data[box.dataset.g].find(x=>x.id===box.dataset.id), act=b.dataset.a;
-  const next=()=>{$("#name").value=a.name;$("#phone").value=a.phone;$("#branch").value=me.admin?a.branch:me.branch;setDays(7);tab("add");scrollTo(0,0)};
+  const next=()=>{$("#name").value=a.name;$("#phone").value=a.phone;$("#branch").value=me.admin?a.branch:me.branch;setDays(7);setHow(false);tab("add");scrollTo(0,0)};
   if(act==="came"){
     updateDoc(ref(a),{status:"attended",attendedOn:today(),attendedBranch:me.admin?a.branch:me.branch}).catch(fail);
     if(confirm("تسجل له متابعة جديدة؟"))next();
   }
   if(act==="undo")updateDoc(ref(a),{status:"pending",attendedOn:"",attendedBranch:""}).catch(fail);
   if(act==="next")next();
+  if(act==="offer"){
+    const t=$("#offer").value.trim();
+    if(!t)return toast("اكتب الرسالة الأول");
+    window.open(`https://wa.me/2${a.phone}?text=${encodeURIComponent(t.replaceAll("{الاسم}",a.name))}`,"_blank");
+    updateDoc(ref(a),{offerSent:today()}).catch(fail);
+  }
   if(act==="edit"){
     const n=prompt("الاسم",a.name);if(n===null)return;
     const p=prompt("رقم الموبايل",a.phone);if(p===null)return;
