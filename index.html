@@ -206,7 +206,7 @@ function card(a){
   <small>ميعاده ${show(a.date)}${a.attendedOn?" · حضر "+show(a.attendedOn)+" في "+(BRANCHES[a.attendedBranch]?.name||""):""}${a.contacted?" · اتبعتله رسالة "+show(a.contacted):""}</small>
   <div class="acts" data-id="${a.id}" data-g="${a.group}">
   ${s==="attended"?`<button data-a="undo">تراجع</button>`:`<button data-a="came">حضر</button><button data-a="wa">واتساب</button><button data-a="move">تغيير الميعاد</button>`}
-  <button data-a="next">متابعة جديدة</button><button data-a="del">حذف</button></div></div>`;
+  <button data-a="next">متابعة جديدة</button><button data-a="edit">تعديل</button><button data-a="del">حذف</button></div></div>`;
 }
 
 function render(){
@@ -235,6 +235,17 @@ $("main").addEventListener("click",e=>{
   }
   if(act==="undo")updateDoc(ref(a),{status:"pending",attendedOn:"",attendedBranch:""}).catch(fail);
   if(act==="next")next();
+  if(act==="edit"){
+    const n=prompt("الاسم",a.name);if(n===null)return;
+    const p=prompt("رقم الموبايل",a.phone);if(p===null)return;
+    const name=n.trim().replace(/\s+/g," "), phone=digits(p);
+    if(!name)return toast("اكتب الاسم");
+    if(!/^01\d{9}$/.test(phone))return toast("رقم الموبايل لازم 11 رقم ويبدأ بـ 01");
+    // يتعدل في كل مواعيد نفس الحالة
+    data[a.group].filter(x=>x.name===a.name&&x.phone===a.phone)
+      .forEach(x=>updateDoc(ref(x),{name,phone}).catch(fail));
+    toast("اتعدلت البيانات");
+  }
   if(act==="del"&&confirm(`حذف ميعاد ${a.name}؟`))deleteDoc(ref(a)).catch(fail);
   if(act==="move"){
     const v=prompt("التاريخ الجديد (يوم/شهر/سنة)",show(a.date));if(!v)return;
