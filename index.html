@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f766e">
+<title>مواعيد العيادة</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Tahoma,sans-serif;background:#f1f5f9;color:#0f172a;font-size:16px}
+header{background:#0f766e;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
+main{max-width:620px;margin:auto;padding:12px 12px 90px}
+input,select,button{font:inherit;border-radius:10px;border:1px solid #cbd5e1;padding:11px;background:#fff;color:inherit}
+input,select{width:100%;margin:5px 0}button{cursor:pointer}
+.primary{background:#0f766e;color:#fff;border:0;width:100%;margin-top:10px;font-weight:700}
+.chips{display:flex;gap:6px;margin:8px 0}.chips button{flex:1}.chips button.on{background:#ccfbf1;border-color:#0f766e;font-weight:700}
+.card{background:#fff;border-radius:12px;padding:12px;margin:8px 0;border-right:6px solid #f59e0b}
+.card.attended{border-color:#16a34a;background:#f0fdf4}.card.missed{border-color:#dc2626;background:#fee2e2}
+.card small{color:#475569;display:block;margin:3px 0}.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.acts button{padding:8px 12px;font-size:14px}
+nav{position:fixed;bottom:0;inset-inline:0;background:#fff;border-top:1px solid #e2e8f0;display:flex}
+nav button{flex:1;border:0;border-radius:0;padding:14px 4px}nav button.on{color:#0f766e;font-weight:700;border-top:3px solid #0f766e}
+[hidden]{display:none!important}#toast{position:fixed;bottom:76px;inset-inline:16px;background:#0f172a;color:#fff;padding:12px;border-radius:10px;text-align:center}
+</style>
+</head>
+<body>
+<header><b id="title">مواعيد العيادة</b><button id="out" hidden>خروج</button></header>
+<main>
+<section id="login">
+  <h3>تسجيل الدخول</h3>
+  <form id="loginForm">
+    <input id="email" type="email" placeholder="الإيميل" required dir="ltr">
+    <input id="pass" type="password" placeholder="كلمة السر" required dir="ltr">
+    <button class="primary">دخول</button>
+  </form>
+</section>
+
+<section id="add" hidden>
+  <form id="addForm">
+    <input id="name" placeholder="اسم الحالة" required autocomplete="off" list="names">
+    <datalist id="names"></datalist>
+    <input id="phone" type="tel" placeholder="رقم الموبايل 01xxxxxxxxx" required autocomplete="off">
+    <label>فرع المتابعة<select id="branch"></select></label>
+    <div class="chips" id="chips">
+      <button type="button" data-d="7" class="on">أسبوع</button>
+      <button type="button" data-d="14">أسبوعين</button>
+      <button type="button" data-d="0">تاريخ تاني</button>
+    </div>
+    <input id="custom" type="date" hidden>
+    <small id="preview"></small>
+    <button class="primary">حفظ الميعاد</button>
+  </form>
+</section>
+
+<section id="day" hidden>
+  <select class="filter"></select>
+  <input id="date" type="date">
+  <div id="dayList"></div>
+</section>
+
+<section id="missed" hidden>
+  <select class="filter"></select>
+  <input id="search" placeholder="بحث بالاسم أو الرقم">
+  <div id="missedList"></div>
+</section>
+
+<section id="staff" hidden>
+  <h3>إضافة سكرتيرة</h3>
+  <form id="staffForm">
+    <input id="sName" placeholder="الاسم" required>
+    <input id="sEmail" type="email" placeholder="إيميل الدخول" required dir="ltr">
+    <input id="sPass" placeholder="كلمة السر (6 على الأقل)" minlength="6" required dir="ltr">
+    <select id="sBranch"></select>
+    <button class="primary">إضافة</button>
+  </form>
+  <div id="staffList"></div>
+</section>
+</main>
+<nav id="nav" hidden>
+  <button data-t="add" class="on">تسجيل</button>
+  <button data-t="day">المواعيد</button>
+  <button data-t="missed">المتغيبين</button>
+  <button data-t="staff" id="staffTab" hidden>السكرتارية</button>
+</nav>
+<div id="toast" hidden></div>
+
+<script type="module">
+import {initializeApp,deleteApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,onAuthStateChanged,signOut,inMemoryPersistence,setPersistence} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,addDoc,setDoc,getDoc,updateDoc,deleteDoc,onSnapshot,query,where} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// ===== بيانات مشروعك =====
+const firebaseConfig = {
+  apiKey: "AIzaSyD3idN0-fXVuTdsKRd2X5znqYYw1_MKSU8",
+  authDomain: "hamdy-clinics.firebaseapp.com",
+  projectId: "hamdy-clinics",
+  appId: "1:904450897743:web:95c5013701b060c9ab773a"
+};
+const ADMIN_EMAIL = "manitch101@gmail.com";
+// =========================
+
+const BRANCHES = {
+  tabarak:{name:"تبارك كفرالشيخ",group:"kafr"},
+  reaya:{name:"رعاية كفرالشيخ",group:"kafr"},
+  qutour:{name:"قطور",group:"qutour"},
+  baltim:{name:"بلطيم",group:"baltim"}
+};
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const app=initializeApp(firebaseConfig), auth=getAuth(app);
+const db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
+
+let me=null, data={}, unsubs=[], days=7;
+
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const plus=n=>{const d=new Date();d.setDate(d.getDate()+n);return iso(d)};
+const today=()=>plus(0);
+const show=s=>s?s.split("-").reverse().join("/"):"";
+const esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const digits=s=>String(s).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/\D/g,"").replace(/^(00)?20(?=1)/,"0");
+const toast=m=>{const t=$("#toast");t.textContent=m;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,3500)};
+const fail=e=>{console.error(e);toast("حصلت مشكلة: "+(e.code||e.message))};
+const all=()=>Object.values(data).flat();
+const state=a=>a.status==="attended"?"attended":a.date<today()?"missed":"pending";
+const ref=a=>doc(db,"groups",a.group,"appointments",a.id);
+const myBranches=()=>Object.keys(BRANCHES).filter(k=>me.admin||BRANCHES[k].group===me.group);
+const options=keys=>keys.map(k=>`<option value="${k}">${BRANCHES[k].name}</option>`).join("");
+
+$("#loginForm").onsubmit=e=>{e.preventDefault();
+  signInWithEmailAndPassword(auth,$("#email").value.trim(),$("#pass").value).catch(()=>toast("الإيميل أو كلمة السر غلط، أو مفيش نت"))};
+$("#out").onclick=()=>signOut(auth);
+
+onAuthStateChanged(auth,async user=>{
+  unsubs.forEach(u=>u());unsubs=[];data={};me=null;
+  $$("section").forEach(s=>s.hidden=true);$("#nav").hidden=$("#out").hidden=true;
+  $("#title").textContent="مواعيد العيادة";
+  if(!user){$("#login").hidden=false;return}
+  try{
+    const admin=user.email.toLowerCase()===ADMIN_EMAIL.toLowerCase();
+    if(admin) me={admin};
+    else{
+      const s=await getDoc(doc(db,"users",user.uid));
+      if(!s.exists()){toast("الحساب ده موقوف");return signOut(auth)}
+      me={admin,...s.data()};
+    }
+  }catch(e){fail(e);return signOut(auth)}
+  start();
+});
+
+function start(){
+  const keys=myBranches();
+  $("#title").textContent=me.admin?"د. أحمد · كل الفروع":BRANCHES[me.branch].name;
+  $("#branch").innerHTML=options(keys);
+  if(!me.admin)$("#branch").value=me.branch;
+  $$(".filter").forEach(f=>{f.innerHTML=`<option value="">كل الفروع المتاحة</option>`+options(keys);f.value="";f.onchange=render});
+  $("#sBranch").innerHTML=options(Object.keys(BRANCHES));
+  $("#staffTab").hidden=!me.admin;
+  $("#date").value=today();
+  $("#nav").hidden=$("#out").hidden=false;
+  tab("add");preview();
+  // آخر 90 يوم وكل المواعيد الجاية
+  for(const g of new Set(keys.map(k=>BRANCHES[k].group))){
+    unsubs.push(onSnapshot(query(collection(db,"groups",g,"appointments"),where("date",">=",plus(-90))),
+      s=>{data[g]=s.docs.map(d=>({...d.data(),id:d.id,group:g}));render()},fail));
+  }
+  if(me.admin) unsubs.push(onSnapshot(collection(db,"users"),s=>{
+    $("#staffList").innerHTML=s.docs.map(d=>`<div class="card"><b>${esc(d.data().name)}</b><small>${BRANCHES[d.data().branch]?.name} · ${esc(d.data().email)}</small>
+      <div class="acts"><button data-off="${d.id}">إيقاف الحساب</button></div></div>`).join("");
+  },fail));
+}
+
+function tab(t){
+  $$("section").forEach(s=>s.hidden=s.id!==t);
+  $$("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));
+  render();
+}
+$$("nav button").forEach(b=>b.onclick=()=>tab(b.dataset.t));
+
+const followDate=()=>days?plus(days):$("#custom").value;
+const preview=()=>$("#preview").textContent=followDate()?"ميعاد المتابعة: "+show(followDate()):"اختار التاريخ";
+function setDays(n){days=n;$$("#chips button").forEach(b=>b.classList.toggle("on",+b.dataset.d===n));$("#custom").hidden=n!==0;$("#custom").min=plus(1);preview()}
+$$("#chips button").forEach(b=>b.onclick=()=>setDays(+b.dataset.d));
+$("#custom").onchange=preview;
+
+$("#name").onchange=()=>{const p=all().find(a=>a.name===$("#name").value.trim());if(p&&!$("#phone").value)$("#phone").value=p.phone};
+$("#phone").onchange=()=>{const p=all().find(a=>a.phone===digits($("#phone").value));if(p&&!$("#name").value)$("#name").value=p.name};
+
+$("#addForm").onsubmit=e=>{
+  e.preventDefault();
+  const name=$("#name").value.trim().replace(/\s+/g," "), phone=digits($("#phone").value), date=followDate(), branch=$("#branch").value;
+  if(!name)return toast("اكتب الاسم");
+  if(!/^01\d{9}$/.test(phone))return toast("رقم الموبايل لازم 11 رقم ويبدأ بـ 01");
+  if(!date||date<=today())return toast("اختار تاريخ بعد النهارده");
+  const group=BRANCHES[branch].group, here=me.admin?branch:me.branch;
+  // الحالة جت النهارده، فأي ميعاد قديم مفتوح ليها يتقفل على إنه حضر
+  (data[group]||[]).filter(a=>a.status==="pending"&&a.phone===phone&&a.name===name)
+    .forEach(a=>updateDoc(ref(a),{status:"attended",attendedOn:today(),attendedBranch:here}).catch(fail));
+  addDoc(collection(db,"groups",group,"appointments"),{name,phone,branch,date,status:"pending",visit:today(),contacted:""}).catch(fail);
+  e.target.reset();if(!me.admin)$("#branch").value=me.branch;setDays(7);
+  toast(`اتسجل ${name} يوم ${show(date)}`);
+};
+
+function card(a){
+  const s=state(a), label={attended:"حضر ✅",missed:"مجاش ❌",pending:"منتظر"}[s];
+  return `<div class="card ${s}"><b>${esc(a.name)}</b> — ${label}
+  <small>${esc(a.phone)} · ${BRANCHES[a.branch].name}</small>
+  <small>ميعاده ${show(a.date)}${a.attendedOn?" · حضر "+show(a.attendedOn)+" في "+(BRANCHES[a.attendedBranch]?.name||""):""}${a.contacted?" · اتبعتله رسالة "+show(a.contacted):""}</small>
+  <div class="acts" data-id="${a.id}" data-g="${a.group}">
+  ${s==="attended"?`<button data-a="undo">تراجع</button>`:`<button data-a="came">حضر</button><button data-a="wa">واتساب</button><button data-a="move">تغيير الميعاد</button>`}
+  <button data-a="next">متابعة جديدة</button><button data-a="del">حذف</button></div></div>`;
+}
+
+function render(){
+  if(!me)return;
+  const list=all();
+  $("#names").innerHTML=[...new Set(list.map(a=>a.name))].map(n=>`<option value="${esc(n)}">`).join("");
+  const byBranch=(sec,a)=>{const v=$(`#${sec} .filter`).value;return !v||a.branch===v};
+  const d=$("#date").value, day=list.filter(a=>a.date===d&&byBranch("day",a)).sort((a,b)=>a.name.localeCompare(b.name,"ar"));
+  const count=s=>day.filter(a=>state(a)===s).length;
+  $("#dayList").innerHTML=day.length?`<p>الإجمالي ${day.length} · حضر ${count("attended")} · منتظر ${count("pending")} · مجاش ${count("missed")}</p>`+day.map(card).join(""):"<p>مفيش مواعيد في اليوم ده</p>";
+  const q=$("#search").value.trim(), qd=digits(q);
+  const miss=list.filter(a=>state(a)==="missed"&&byBranch("missed",a)&&(!q||a.name.includes(q)||(qd&&a.phone.includes(qd)))).sort((a,b)=>b.date.localeCompare(a.date));
+  $("#missedList").innerHTML=`<p>عدد المتغيبين: ${miss.length} (آخر 90 يوم)</p>`+miss.map(card).join("");
+}
+$("#date").onchange=render;$("#search").oninput=render;
+
+$("main").addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.off){if(confirm("توقف الحساب ده؟"))deleteDoc(doc(db,"users",b.dataset.off)).catch(fail);return}
+  if(!b.dataset.a)return;
+  const box=b.parentElement, a=data[box.dataset.g].find(x=>x.id===box.dataset.id), act=b.dataset.a;
+  const next=()=>{$("#name").value=a.name;$("#phone").value=a.phone;$("#branch").value=me.admin?a.branch:me.branch;setDays(7);tab("add");scrollTo(0,0)};
+  if(act==="came"){
+    updateDoc(ref(a),{status:"attended",attendedOn:today(),attendedBranch:me.admin?a.branch:me.branch}).catch(fail);
+    if(confirm("تسجل له متابعة جديدة؟"))next();
+  }
+  if(act==="undo")updateDoc(ref(a),{status:"pending",attendedOn:"",attendedBranch:""}).catch(fail);
+  if(act==="next")next();
+  if(act==="del"&&confirm(`حذف ميعاد ${a.name}؟`))deleteDoc(ref(a)).catch(fail);
+  if(act==="move"){
+    const v=prompt("التاريخ الجديد (يوم/شهر/سنة)",show(a.date));if(!v)return;
+    const m=v.replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).match(/^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s*$/);
+    const n=m&&new Date(+m[3],m[2]-1,+m[1]);
+    if(!n||n.getDate()!==+m[1]||iso(n)<today())return toast("التاريخ مش مظبوط");
+    updateDoc(ref(a),{date:iso(n),contacted:""}).catch(fail);
+  }
+  if(act==="wa"){
+    const br=BRANCHES[a.branch].name;
+    const msg=state(a)==="missed"
+      ?`أهلاً ${a.name}، مع حضرتك عيادة دكتور أحمد (${br}). كان ميعاد متابعتك يوم ${show(a.date)}. نحب نطمن على حضرتك ونحدد ميعاد جديد.`
+      :`أهلاً ${a.name}، بنفكر حضرتك بميعاد متابعتك مع دكتور أحمد (${br}) يوم ${show(a.date)}.`;
+    window.open(`https://wa.me/2${a.phone}?text=${encodeURIComponent(msg)}`,"_blank");
+    updateDoc(ref(a),{contacted:today()}).catch(fail);
+  }
+});
+
+// إضافة سكرتيرة من غير ما الدكتور يخرج من حسابه
+$("#staffForm").onsubmit=async e=>{
+  e.preventDefault();
+  const email=$("#sEmail").value.trim(), pass=$("#sPass").value, branch=$("#sBranch").value;
+  const temp=initializeApp(firebaseConfig,"temp"+Date.now());
+  try{
+    const a=getAuth(temp);await setPersistence(a,inMemoryPersistence);
+    let c;
+    try{c=await createUserWithEmailAndPassword(a,email,pass)}
+    catch(err){if(err.code!=="auth/email-already-in-use")throw err;c=await signInWithEmailAndPassword(a,email,pass)}
+    await setDoc(doc(db,"users",c.user.uid),{name:$("#sName").value.trim(),email,branch,group:BRANCHES[branch].group});
+    e.target.reset();toast("اتضاف الحساب");
+  }catch(err){fail(err)}
+  finally{await deleteApp(temp)}
+};
+
+// عشان الألوان تتغير لما اليوم يخلص والأبلكيشن مفتوح
+let last=today();setInterval(()=>{if(today()!==last){last=today();render();preview()}},60000);
+</script>
+</body>
+</html>
