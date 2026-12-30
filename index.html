@@ -41,6 +41,9 @@ nav button{flex:1;border:0;border-radius:0;padding:14px 4px}nav button.on{color:
     <datalist id="names"></datalist>
     <input id="phone" type="tel" placeholder="رقم الموبايل 01xxxxxxxxx" required autocomplete="off">
     <label>فرع المتابعة<select id="branch"></select></label>
+    <label>نوع الخدمة<select id="service" required>
+      <option value="">اختار</option><option value="pt">علاج طبيعي</option><option value="nutrition">تغذية</option>
+    </select></label>
     <div class="chips" id="how">
       <button type="button" data-p="0" class="on">المريض في العيادة</button>
       <button type="button" data-p="1">حجز بالتليفون</button>
@@ -116,8 +119,12 @@ const BRANCHES = {
   reaya:{name:"رعاية كفرالشيخ",group:"kafr"},
   qutour:{name:"قطور",group:"qutour"},
   baltim:{name:"بلطيم",group:"baltim"},
+  pt_qutour:{name:"علاج طبيعي قطور",group:"qutour",service:"pt"},
+  pt_kafr:{name:"علاج طبيعي كفرالشيخ",group:"kafr",service:"pt"}, // تبع تبارك
+  pt_baltim:{name:"علاج طبيعي بلطيم",group:"baltim",service:"pt"},
   online:{name:"أونلاين",group:"online"}
 };
+const SERVICES={pt:"علاج طبيعي",nutrition:"تغذية"};
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const app=initializeApp(firebaseConfig), auth=getAuth(app);
 const db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
@@ -186,6 +193,7 @@ function start(){
   if(!me.admin)$("#branch").value=me.branch;
   $$(".filter").forEach(f=>{f.innerHTML=`<option value="">كل الفروع المتاحة</option>`+options(keys);f.value="";f.onchange=render});
   $("#sBranch").innerHTML=options(Object.keys(BRANCHES));
+  syncService();
   $("#staffTab").hidden=!me.admin;
   $("#date").value=today();
   $("#nav").hidden=$("#out").hidden=false;
@@ -219,25 +227,29 @@ $$("#how button").forEach(b=>b.onclick=()=>setHow(!!+b.dataset.p));
 $("#name").onchange=()=>{const p=all().find(a=>a.name===$("#name").value.trim());if(p&&!$("#phone").value)$("#phone").value=p.phone};
 $("#phone").onchange=()=>{const p=all().find(a=>a.phone===digits($("#phone").value));if(p&&!$("#name").value)$("#name").value=p.name};
 
+const syncService=()=>{const v=BRANCHES[$("#branch").value].service;if(v)$("#service").value=v;$("#service").disabled=!!v};
+$("#branch").onchange=()=>{$("#service").value="";syncService()};
+
 $("#addForm").onsubmit=e=>{
   e.preventDefault();
-  const name=$("#name").value.trim().replace(/\s+/g," "), phone=digits($("#phone").value), date=followDate(), branch=$("#branch").value;
+  const name=$("#name").value.trim().replace(/\s+/g," "), phone=digits($("#phone").value), date=followDate(), branch=$("#branch").value, service=BRANCHES[branch].service||$("#service").value;
   if(!name)return toast("اكتب الاسم");
   if(!/^01\d{9}$/.test(phone))return toast("رقم الموبايل لازم 11 رقم ويبدأ بـ 01");
   if(!date||date<=today())return toast("اختار تاريخ بعد النهارده");
+  if(!service)return toast("اختار نوع الخدمة");
   const group=BRANCHES[branch].group, here=me.admin?branch:me.branch;
   // لو الحالة في العيادة (مش حجز تليفون)، فأي ميعاد قديم مفتوح ليها يتقفل على إنه حضر
-  if(!byPhone)(data[group]||[]).filter(a=>a.status==="pending"&&a.phone===phone&&a.name===name)
+  if(!byPhone)(data[group]||[]).filter(a=>a.status==="pending"&&a.phone===phone&&a.name===name&&(!a.service||a.service===service))
     .forEach(a=>updateDoc(ref(a),{status:"attended",attendedOn:today(),attendedBranch:here}).catch(fail));
-  addDoc(collection(db,"groups",group,"appointments"),{name,phone,branch,date,status:"pending",visit:byPhone?"":today(),contacted:""}).catch(fail);
-  e.target.reset();if(!me.admin)$("#branch").value=me.branch;setDays(7);setHow(false);
+  addDoc(collection(db,"groups",group,"appointments"),{name,phone,branch,service,date,status:"pending",visit:byPhone?"":today(),contacted:""}).catch(fail);
+  e.target.reset();if(!me.admin)$("#branch").value=me.branch;setDays(7);setHow(false);syncService();
   toast(`اتسجل ${name} يوم ${show(date)}`);
 };
 
 function card(a){
   const s=state(a), label={attended:"حضر ✅",missed:"مجاش ❌",pending:"منتظر"}[s];
   return `<div class="card ${s}"><b>${esc(a.name)}</b> — ${label}
-  <small>${esc(a.phone)} · ${BRANCHES[a.branch].name}</small>
+  <small>${esc(a.phone)} · ${BRANCHES[a.branch].name}${a.service?" · "+SERVICES[a.service]:""}</small>
   <small>ميعاده ${show(a.date)}${a.attendedOn?" · حضر "+show(a.attendedOn)+" في "+(BRANCHES[a.attendedBranch]?.name||""):""}${a.contacted?" · اتبعتله رسالة "+show(a.contacted):""}</small>
   <div class="acts" data-id="${a.id}" data-g="${a.group}">
   ${s==="attended"?`<button data-a="undo">تراجع</button>`:`<button data-a="came">حضر</button><button data-a="wa">واتساب</button><button data-a="move">تغيير الميعاد</button>`}
@@ -249,7 +261,7 @@ function absentCard(p){
   // لو اتبعتله عرض من قبل ما يحضر آخر مرة، ما يتحسبش
   const sent=p.offer>p.last?p.offer:"";
   return `<div class="card missed"><b>${esc(a.name)}</b>
-  <small>${esc(a.phone)} · ${BRANCHES[a.branch].name}</small>
+  <small>${esc(a.phone)} · ${BRANCHES[a.branch].name}${a.service?" · "+SERVICES[a.service]:""}</small>
   <small>آخر حضور ${show(p.last)} · بقاله ${daysSince(p.last)} يوم${sent?" · اتبعتله عرض "+show(sent)+" ✅":""}</small>
   <div class="acts" data-id="${a.id}" data-g="${a.group}">
   <button data-a="offer">واتساب</button><button data-a="next">متابعة جديدة</button></div></div>`;
@@ -290,7 +302,7 @@ $("main").addEventListener("click",e=>{
   if(b.dataset.off){if(confirm("توقف الحساب ده؟"))deleteDoc(doc(db,"users",b.dataset.off)).catch(fail);return}
   if(!b.dataset.a)return;
   const box=b.parentElement, a=data[box.dataset.g].find(x=>x.id===box.dataset.id), act=b.dataset.a;
-  const next=()=>{$("#name").value=a.name;$("#phone").value=a.phone;$("#branch").value=me.admin?a.branch:me.branch;setDays(7);setHow(false);tab("add");scrollTo(0,0)};
+  const next=()=>{$("#name").value=a.name;$("#phone").value=a.phone;$("#branch").value=me.admin?a.branch:me.branch;$("#service").value=a.service||"";syncService();setDays(7);setHow(false);tab("add");scrollTo(0,0)};
   if(act==="came"){
     updateDoc(ref(a),{status:"attended",attendedOn:today(),attendedBranch:me.admin?a.branch:me.branch}).catch(fail);
     if(confirm("تسجل له متابعة جديدة؟"))next();
