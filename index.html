@@ -42,7 +42,7 @@ nav button{flex:1;border:0;border-radius:0;padding:14px 4px}nav button.on{color:
     <input id="phone" type="tel" placeholder="رقم الموبايل 01xxxxxxxxx" required autocomplete="off">
     <label>فرع المتابعة<select id="branch"></select></label>
     <label>نوع الخدمة<select id="service" required>
-      <option value="">اختار</option><option value="pt">علاج طبيعي</option><option value="nutrition">تغذية</option>
+      <option value="">اختار</option><option value="pt">علاج طبيعي</option><option value="nutrition">متابعة تغذية</option><option value="slim">جلسة تخسيس</option><option value="ems">جلسة EMS</option><option value="meso">حقن ميزوثيرابي</option><option value="peptide">حقن ببتيد</option><option value="speech">تخاطب</option><option value="hijama">حجامة</option><option value="consult">كشف تغذية</option><option value="constipation">إمساك</option><option value="lymph">تصريف ليمفاوي</option>
     </select></label>
     <div class="chips" id="how">
       <button type="button" data-p="0" class="on">المريض في العيادة</button>
@@ -119,12 +119,12 @@ const BRANCHES = {
   reaya:{name:"رعاية كفرالشيخ",group:"kafr"},
   qutour:{name:"قطور",group:"qutour"},
   baltim:{name:"بلطيم",group:"baltim"},
-  pt_qutour:{name:"علاج طبيعي قطور",group:"qutour",service:"pt"},
-  pt_kafr:{name:"علاج طبيعي كفرالشيخ",group:"kafr",service:"pt"}, // تبع تبارك
-  pt_baltim:{name:"علاج طبيعي بلطيم",group:"baltim",service:"pt"},
   online:{name:"أونلاين",group:"online"}
 };
-const SERVICES={pt:"علاج طبيعي",nutrition:"تغذية"};
+// الفروع القديمة اللي اتشالت: أي حجز متسجل عليها يظهر تحت الفرع الأساسي
+const OLD={pt_qutour:"qutour",pt_kafr:"tabarak",pt_baltim:"baltim"};
+const fix=k=>OLD[k]||k;
+const SERVICES={pt:"علاج طبيعي",nutrition:"متابعة تغذية",slim:"جلسة تخسيس",ems:"جلسة EMS",meso:"حقن ميزوثيرابي",peptide:"حقن ببتيد",speech:"تخاطب",hijama:"حجامة",consult:"كشف تغذية",constipation:"إمساك",lymph:"تصريف ليمفاوي"};
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const app=initializeApp(firebaseConfig), auth=getAuth(app);
 const db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
@@ -180,7 +180,7 @@ onAuthStateChanged(auth,async user=>{
     else{
       const s=await getDoc(doc(db,"users",user.uid));
       if(!s.exists()){toast("الحساب ده موقوف");return signOut(auth)}
-      me={admin,...s.data()};
+      me={admin,...s.data()};me.branch=fix(me.branch);
     }
   }catch(e){fail(e);return signOut(auth)}
   start();
@@ -193,7 +193,6 @@ function start(){
   if(!me.admin)$("#branch").value=me.branch;
   $$(".filter").forEach(f=>{f.innerHTML=`<option value="">كل الفروع المتاحة</option>`+options(keys);f.value="";f.onchange=render});
   $("#sBranch").innerHTML=options(Object.keys(BRANCHES));
-  syncService();
   $("#staffTab").hidden=!me.admin;
   $("#date").value=today();
   $("#nav").hidden=$("#out").hidden=false;
@@ -201,10 +200,10 @@ function start(){
   // آخر سنة وكل المواعيد الجاية
   for(const g of new Set(keys.map(k=>BRANCHES[k].group))){
     unsubs.push(onSnapshot(query(collection(db,"groups",g,"appointments"),where("date",">=",plus(-365))),
-      s=>{data[g]=s.docs.map(d=>({...d.data(),id:d.id,group:g}));render()},fail));
+      s=>{data[g]=s.docs.map(d=>{const x=d.data();return {...x,branch:fix(x.branch),attendedBranch:fix(x.attendedBranch),id:d.id,group:g}});render()},fail));
   }
   if(me.admin) unsubs.push(onSnapshot(collection(db,"users"),s=>{
-    $("#staffList").innerHTML=s.docs.map(d=>`<div class="card"><b>${esc(d.data().name)}</b><small>${BRANCHES[d.data().branch]?.name} · ${esc(d.data().email)}</small>
+    $("#staffList").innerHTML=s.docs.map(d=>`<div class="card"><b>${esc(d.data().name)}</b><small>${BRANCHES[fix(d.data().branch)]?.name} · ${esc(d.data().email)}</small>
       <div class="acts"><button data-off="${d.id}">إيقاف الحساب</button></div></div>`).join("");
   },fail));
 }
@@ -218,7 +217,7 @@ $$("nav button").forEach(b=>b.onclick=()=>tab(b.dataset.t));
 
 const followDate=()=>days?plus(days):$("#custom").value;
 const preview=()=>$("#preview").textContent=followDate()?"ميعاد المتابعة: "+show(followDate()):"اختار التاريخ";
-function setDays(n){days=n;$$("#chips button").forEach(b=>b.classList.toggle("on",+b.dataset.d===n));$("#custom").hidden=n!==0;$("#custom").min=plus(1);preview()}
+function setDays(n){days=n;$$("#chips button").forEach(b=>b.classList.toggle("on",+b.dataset.d===n));$("#custom").hidden=n!==0;$("#custom").min=today();preview()}
 $$("#chips button").forEach(b=>b.onclick=()=>setDays(+b.dataset.d));
 $("#custom").onchange=preview;
 function setHow(v){byPhone=v;$$("#how button").forEach(b=>b.classList.toggle("on",!!+b.dataset.p===v))}
@@ -227,22 +226,19 @@ $$("#how button").forEach(b=>b.onclick=()=>setHow(!!+b.dataset.p));
 $("#name").onchange=()=>{const p=all().find(a=>a.name===$("#name").value.trim());if(p&&!$("#phone").value)$("#phone").value=p.phone};
 $("#phone").onchange=()=>{const p=all().find(a=>a.phone===digits($("#phone").value));if(p&&!$("#name").value)$("#name").value=p.name};
 
-const syncService=()=>{const v=BRANCHES[$("#branch").value].service;if(v)$("#service").value=v;$("#service").disabled=!!v};
-$("#branch").onchange=()=>{$("#service").value="";syncService()};
-
 $("#addForm").onsubmit=e=>{
   e.preventDefault();
-  const name=$("#name").value.trim().replace(/\s+/g," "), phone=digits($("#phone").value), date=followDate(), branch=$("#branch").value, service=BRANCHES[branch].service||$("#service").value;
+  const name=$("#name").value.trim().replace(/\s+/g," "), phone=digits($("#phone").value), date=followDate(), branch=$("#branch").value, service=$("#service").value;
   if(!name)return toast("اكتب الاسم");
   if(!/^01\d{9}$/.test(phone))return toast("رقم الموبايل لازم 11 رقم ويبدأ بـ 01");
-  if(!date||date<=today())return toast("اختار تاريخ بعد النهارده");
+  if(!date||date<today())return toast("اختار تاريخ من النهارده أو بعده");
   if(!service)return toast("اختار نوع الخدمة");
   const group=BRANCHES[branch].group, here=me.admin?branch:me.branch;
   // لو الحالة في العيادة (مش حجز تليفون)، فأي ميعاد قديم مفتوح ليها يتقفل على إنه حضر
   if(!byPhone)(data[group]||[]).filter(a=>a.status==="pending"&&a.phone===phone&&a.name===name&&(!a.service||a.service===service))
     .forEach(a=>updateDoc(ref(a),{status:"attended",attendedOn:today(),attendedBranch:here}).catch(fail));
   addDoc(collection(db,"groups",group,"appointments"),{name,phone,branch,service,date,status:"pending",visit:byPhone?"":today(),contacted:""}).catch(fail);
-  e.target.reset();if(!me.admin)$("#branch").value=me.branch;setDays(7);setHow(false);syncService();
+  e.target.reset();if(!me.admin)$("#branch").value=me.branch;setDays(7);setHow(false);
   toast(`اتسجل ${name} يوم ${show(date)}`);
 };
 
@@ -302,7 +298,7 @@ $("main").addEventListener("click",e=>{
   if(b.dataset.off){if(confirm("توقف الحساب ده؟"))deleteDoc(doc(db,"users",b.dataset.off)).catch(fail);return}
   if(!b.dataset.a)return;
   const box=b.parentElement, a=data[box.dataset.g].find(x=>x.id===box.dataset.id), act=b.dataset.a;
-  const next=()=>{$("#name").value=a.name;$("#phone").value=a.phone;$("#branch").value=me.admin?a.branch:me.branch;$("#service").value=a.service||"";syncService();setDays(7);setHow(false);tab("add");scrollTo(0,0)};
+  const next=()=>{$("#name").value=a.name;$("#phone").value=a.phone;$("#branch").value=me.admin?a.branch:me.branch;$("#service").value=a.service||"";setDays(7);setHow(false);tab("add");scrollTo(0,0)};
   if(act==="came"){
     updateDoc(ref(a),{status:"attended",attendedOn:today(),attendedBranch:me.admin?a.branch:me.branch}).catch(fail);
     if(confirm("تسجل له متابعة جديدة؟"))next();
