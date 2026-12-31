@@ -20,6 +20,10 @@ input,select,textarea{width:100%;margin:5px 0}button{cursor:pointer}
 .card small{color:#475569;display:block;margin:3px 0}.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.acts button{padding:8px 12px;font-size:14px}
 nav{position:fixed;bottom:0;inset-inline:0;background:#fff;border-top:1px solid #e2e8f0;display:flex}
 nav button{flex:1;border:0;border-radius:0;padding:14px 4px}nav button.on{color:#0f766e;font-weight:700;border-top:3px solid #0f766e}
+.tag{display:inline-block;padding:2px 9px;border-radius:20px;font-size:13px;font-weight:700;color:#fff;margin-inline-start:6px}
+.s-ptAdult{background:#1d4ed8}.s-ptKid{background:#c2410c}.s-ems{background:#7e22ce}
+select.s-ptAdult,select.s-ptKid,select.s-ems{color:#fff;font-weight:700}select option{background:#fff;color:#0f172a}
+table{width:100%;border-collapse:collapse;margin-top:8px}td{padding:6px 2px;border-top:1px solid #e2e8f0}td+td{text-align:left;font-weight:700}
 [hidden]{display:none!important}#toast{position:fixed;bottom:76px;inset-inline:16px;background:#0f172a;color:#fff;padding:12px;border-radius:10px;text-align:center}
 </style>
 </head>
@@ -42,7 +46,7 @@ nav button{flex:1;border:0;border-radius:0;padding:14px 4px}nav button.on{color:
     <input id="phone" type="tel" placeholder="رقم الموبايل 01xxxxxxxxx" required autocomplete="off">
     <label>فرع المتابعة<select id="branch"></select></label>
     <label>نوع الخدمة<select id="service" required>
-      <option value="">اختار</option><option value="pt">علاج طبيعي</option><option value="nutrition">متابعة تغذية</option><option value="slim">جلسة تخسيس</option><option value="ems">جلسة EMS</option><option value="meso">حقن ميزوثيرابي</option><option value="peptide">حقن ببتيد</option><option value="speech">تخاطب</option><option value="hijama">حجامة</option><option value="consult">كشف تغذية</option><option value="constipation">إمساك</option><option value="lymph">تصريف ليمفاوي</option>
+      <option value="">اختار</option><option value="ptAdult">علاج طبيعي كبار</option><option value="ptKid">علاج طبيعي أطفال</option><option value="nutrition">متابعة تغذية</option><option value="slim">جلسة تخسيس</option><option value="ems">جلسة EMS</option><option value="meso">حقن ميزوثيرابي</option><option value="peptide">حقن ببتيد</option><option value="speech">تخاطب</option><option value="hijama">حجامة</option><option value="consult">كشف تغذية</option><option value="constipation">إمساك</option><option value="lymph">تصريف ليمفاوي</option>
     </select></label>
     <div class="chips" id="how">
       <button type="button" data-p="0" class="on">المريض في العيادة</button>
@@ -79,6 +83,11 @@ nav button{flex:1;border:0;border-radius:0;padding:14px 4px}nav button.on{color:
   <div id="missedList"></div>
 </section>
 
+<section id="report" hidden>
+  <label>الشهر<input id="month" type="month"></label>
+  <div id="reportList"></div>
+</section>
+
 <section id="staff" hidden>
   <h3>إضافة سكرتيرة</h3>
   <form id="staffForm">
@@ -95,6 +104,7 @@ nav button{flex:1;border:0;border-radius:0;padding:14px 4px}nav button.on{color:
   <button data-t="add" class="on">تسجيل</button>
   <button data-t="day">المواعيد</button>
   <button data-t="missed">المتغيبين</button>
+  <button data-t="report" id="reportTab" hidden>التقرير</button>
   <button data-t="staff" id="staffTab" hidden>السكرتارية</button>
 </nav>
 <div id="toast" hidden></div>
@@ -124,7 +134,7 @@ const BRANCHES = {
 // الفروع القديمة اللي اتشالت: أي حجز متسجل عليها يظهر تحت الفرع الأساسي
 const OLD={pt_qutour:"qutour",pt_kafr:"tabarak",pt_baltim:"baltim"};
 const fix=k=>OLD[k]||k;
-const SERVICES={pt:"علاج طبيعي",nutrition:"متابعة تغذية",slim:"جلسة تخسيس",ems:"جلسة EMS",meso:"حقن ميزوثيرابي",peptide:"حقن ببتيد",speech:"تخاطب",hijama:"حجامة",consult:"كشف تغذية",constipation:"إمساك",lymph:"تصريف ليمفاوي"};
+const SERVICES={ptAdult:"علاج طبيعي كبار",ptKid:"علاج طبيعي أطفال",pt:"علاج طبيعي (غير محدد)",nutrition:"متابعة تغذية",slim:"جلسة تخسيس",ems:"جلسة EMS",meso:"حقن ميزوثيرابي",peptide:"حقن ببتيد",speech:"تخاطب",hijama:"حجامة",consult:"كشف تغذية",constipation:"إمساك",lymph:"تصريف ليمفاوي"};
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const app=initializeApp(firebaseConfig), auth=getAuth(app);
 const db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
@@ -160,6 +170,32 @@ const digits=s=>String(s).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d
 const toast=m=>{const t=$("#toast");t.textContent=m;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,3500)};
 const fail=e=>{console.error(e);toast("حصلت مشكلة: "+(e.code||e.message))};
 const all=()=>Object.values(data).flat();
+const tag=k=>["ptAdult","ptKid","ems"].includes(k)?`<span class="tag s-${k}">${SERVICES[k]}</span>`:"";
+const paint=()=>$("#service").className=["ptAdult","ptKid","ems"].includes($("#service").value)?"s-"+$("#service").value:"";
+
+// عدد الجلسات اللي اتحضرت في الشهر: نفس المريض ونفس الخدمة في نفس اليوم = جلسة واحدة
+function sessions(list,month){
+  const seen=new Map();
+  const add=(a,day,branch,sure)=>{
+    if(!day||!day.startsWith(month))return;
+    const k=[a.phone,a.name,a.service||"",day].join("|");
+    if(sure||!seen.has(k))seen.set(k,{branch,service:a.service||""});
+  };
+  for(const a of list){
+    add(a,a.visit,a.visitBranch||a.branch,false);
+    if(a.status==="attended")add(a,a.attendedOn,a.attendedBranch||a.branch,true);
+  }
+  return [...seen.values()];
+}
+function renderReport(list){
+  const done=sessions(list,$("#month").value);
+  $("#reportList").innerHTML=`<p>إجمالي الجلسات: ${done.length}</p>`+myBranches().map(k=>{
+    const mine=done.filter(x=>x.branch===k), n={};
+    for(const x of mine)n[x.service]=(n[x.service]||0)+1;
+    const rows=Object.entries(n).sort((a,b)=>b[1]-a[1]).map(([s,c])=>`<tr><td>${tag(s)||SERVICES[s]||"من غير خدمة"}</td><td>${c}</td></tr>`).join("");
+    return `<div class="card attended"><b>${BRANCHES[k].name}</b> — ${mine.length} جلسة<table>${rows}</table></div>`;
+  }).join("");
+}
 const state=a=>a.status==="attended"?"attended":a.date<today()?"missed":"pending";
 const ref=a=>doc(db,"groups",a.group,"appointments",a.id);
 const myBranches=()=>Object.keys(BRANCHES).filter(k=>me.admin||BRANCHES[k].group===me.group);
@@ -194,7 +230,8 @@ function start(){
   $$(".filter").forEach(f=>{f.innerHTML=`<option value="">كل الفروع المتاحة</option>`+options(keys);f.value="";f.onchange=render});
   $("#sBranch").innerHTML=options(Object.keys(BRANCHES));
   $("#staffTab").hidden=!me.admin;
-  $("#date").value=today();
+  $("#date").value=today();$("#month").value=today().slice(0,7);
+  $("#reportTab").hidden=!me.admin;
   $("#nav").hidden=$("#out").hidden=false;
   tab("add");preview();
   // آخر سنة وكل المواعيد الجاية
@@ -235,16 +272,16 @@ $("#addForm").onsubmit=e=>{
   if(!service)return toast("اختار نوع الخدمة");
   const group=BRANCHES[branch].group, here=me.admin?branch:me.branch;
   // لو الحالة في العيادة (مش حجز تليفون)، فأي ميعاد قديم مفتوح ليها يتقفل على إنه حضر
-  if(!byPhone)(data[group]||[]).filter(a=>a.status==="pending"&&a.phone===phone&&a.name===name&&(!a.service||a.service===service))
-    .forEach(a=>updateDoc(ref(a),{status:"attended",attendedOn:today(),attendedBranch:here}).catch(fail));
-  addDoc(collection(db,"groups",group,"appointments"),{name,phone,branch,service,date,status:"pending",visit:byPhone?"":today(),contacted:""}).catch(fail);
-  e.target.reset();if(!me.admin)$("#branch").value=me.branch;setDays(7);setHow(false);
+  if(!byPhone)(data[group]||[]).filter(a=>a.status==="pending"&&a.phone===phone&&a.name===name&&(!a.service||a.service===service||(a.service==="pt"&&service.startsWith("pt"))))
+    .forEach(a=>updateDoc(ref(a),{status:"attended",attendedOn:today(),attendedBranch:here,service}).catch(fail));
+  addDoc(collection(db,"groups",group,"appointments"),{name,phone,branch,service,date,status:"pending",visit:byPhone?"":today(),visitBranch:byPhone?"":here,contacted:""}).catch(fail);
+  e.target.reset();paint();if(!me.admin)$("#branch").value=me.branch;setDays(7);setHow(false);
   toast(`اتسجل ${name} يوم ${show(date)}`);
 };
 
 function card(a){
   const s=state(a), label={attended:"حضر ✅",missed:"مجاش ❌",pending:"منتظر"}[s];
-  return `<div class="card ${s}"><b>${esc(a.name)}</b> — ${label}
+  return `<div class="card ${s}"><b>${esc(a.name)}</b> — ${label}${tag(a.service)}
   <small>${esc(a.phone)} · ${BRANCHES[a.branch].name}${a.service?" · "+SERVICES[a.service]:""}</small>
   <small>ميعاده ${show(a.date)}${a.attendedOn?" · حضر "+show(a.attendedOn)+" في "+(BRANCHES[a.attendedBranch]?.name||""):""}${a.contacted?" · اتبعتله رسالة "+show(a.contacted):""}</small>
   <div class="acts" data-id="${a.id}" data-g="${a.group}">
@@ -256,7 +293,7 @@ function absentCard(p){
   const a=p.rec;
   // لو اتبعتله عرض من قبل ما يحضر آخر مرة، ما يتحسبش
   const sent=p.offer>p.last?p.offer:"";
-  return `<div class="card missed"><b>${esc(a.name)}</b>
+  return `<div class="card missed"><b>${esc(a.name)}</b>${tag(a.service)}
   <small>${esc(a.phone)} · ${BRANCHES[a.branch].name}${a.service?" · "+SERVICES[a.service]:""}</small>
   <small>آخر حضور ${show(p.last)} · بقاله ${daysSince(p.last)} يوم${sent?" · اتبعتله عرض "+show(sent)+" ✅":""}</small>
   <div class="acts" data-id="${a.id}" data-g="${a.group}">
@@ -266,6 +303,7 @@ function absentCard(p){
 function render(){
   if(!me)return;
   const list=all();
+  renderReport(list);
   $("#names").innerHTML=[...new Set(list.map(a=>a.name))].map(n=>`<option value="${esc(n)}">`).join("");
   const byBranch=(sec,a)=>{const v=$(`#${sec} .filter`).value;return !v||a.branch===v};
   const d=$("#date").value, day=list.filter(a=>a.date===d&&byBranch("day",a)).sort((a,b)=>a.name.localeCompare(b.name,"ar"));
@@ -291,6 +329,7 @@ $$("#lists button").forEach(b=>b.onclick=()=>{
   render();
 });
 $("#offer").oninput=()=>{try{localStorage.setItem("msg"+list_,$("#offer").value)}catch{}};
+$("#service").onchange=paint;$("#month").onchange=render;
 $("#date").onchange=render;$("#search").oninput=render;
 
 $("main").addEventListener("click",e=>{
@@ -298,7 +337,7 @@ $("main").addEventListener("click",e=>{
   if(b.dataset.off){if(confirm("توقف الحساب ده؟"))deleteDoc(doc(db,"users",b.dataset.off)).catch(fail);return}
   if(!b.dataset.a)return;
   const box=b.parentElement, a=data[box.dataset.g].find(x=>x.id===box.dataset.id), act=b.dataset.a;
-  const next=()=>{$("#name").value=a.name;$("#phone").value=a.phone;$("#branch").value=me.admin?a.branch:me.branch;$("#service").value=a.service||"";setDays(7);setHow(false);tab("add");scrollTo(0,0)};
+  const next=()=>{$("#name").value=a.name;$("#phone").value=a.phone;$("#branch").value=me.admin?a.branch:me.branch;$("#service").value=a.service||"";paint();setDays(7);setHow(false);tab("add");scrollTo(0,0)};
   if(act==="came"){
     updateDoc(ref(a),{status:"attended",attendedOn:today(),attendedBranch:me.admin?a.branch:me.branch}).catch(fail);
     if(confirm("تسجل له متابعة جديدة؟"))next();
