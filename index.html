@@ -261,8 +261,13 @@ $("#custom").onchange=preview;
 function setHow(v){byPhone=v;$$("#how button").forEach(b=>b.classList.toggle("on",!!+b.dataset.p===v))}
 $$("#how button").forEach(b=>b.onclick=()=>setHow(!!+b.dataset.p));
 
-$("#name").onchange=()=>{const p=all().find(a=>a.name===$("#name").value.trim());if(p&&!$("#phone").value)$("#phone").value=p.phone};
-$("#phone").onchange=()=>{const p=all().find(a=>a.phone===digits($("#phone").value));if(p&&!$("#name").value)$("#name").value=p.name};
+// مريض قديم: يملا الرقم/الاسم والفرع من آخر تسجيل ليه
+const latest=f=>all().filter(f).sort((a,b)=>b.date.localeCompare(a.date))[0];
+const pickBranch=p=>{if(myBranches().includes(p.branch))$("#branch").value=p.branch;$("#service").value=p.service||"";paint()};
+$("#name").onchange=()=>{const n=$("#name").value.trim(), ph=digits($("#phone").value);
+  const p=latest(a=>a.name===n&&a.phone===ph)||latest(a=>a.name===n);if(!p)return;if(!ph)$("#phone").value=p.phone;pickBranch(p)};
+$("#phone").onchange=()=>{const n=$("#name").value.trim(), ph=digits($("#phone").value);
+  const p=latest(a=>a.phone===ph&&a.name===n)||(!n&&latest(a=>a.phone===ph));if(!p)return;if(!n)$("#name").value=p.name;pickBranch(p)};
 
 $("#addForm").onsubmit=e=>{
   e.preventDefault();
