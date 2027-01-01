@@ -276,6 +276,9 @@ $("#addForm").onsubmit=e=>{
   if(!/^01\d{9}$/.test(phone))return toast("رقم الموبايل لازم 11 رقم ويبدأ بـ 01");
   if(!date||date<today())return toast("اختار تاريخ من النهارده أو بعده");
   if(!service)return toast("اختار نوع الخدمة");
+  // نفس المريض ونفس الخدمة: مرة واحدة في اليوم، ومرة واحدة لنفس تاريخ المتابعة
+  if(all().some(a=>a.phone===phone&&a.name===name&&a.service===service&&(a.date===date||(!byPhone&&a.visit===today()))))
+    return alert(`${name} مسجل بالفعل في ${SERVICES[service]}`);
   const group=BRANCHES[branch].group, here=me.admin?branch:me.branch;
   // لو الحالة في العيادة (مش حجز تليفون)، فأي ميعاد قديم مفتوح ليها يتقفل على إنه حضر
   if(!byPhone)(data[group]||[]).filter(a=>a.status==="pending"&&a.phone===phone&&a.name===name&&(!a.service||a.service===service||(a.service==="pt"&&service.startsWith("pt"))))
