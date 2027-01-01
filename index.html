@@ -24,6 +24,8 @@ nav button{flex:1;border:0;border-radius:0;padding:14px 4px}nav button.on{color:
 .s-ptAdult{background:#1d4ed8}.s-ptKid{background:#c2410c}.s-ems{background:#7e22ce}
 select.s-ptAdult,select.s-ptKid,select.s-ems{color:#fff;font-weight:700}select option{background:#fff;color:#0f172a}
 table{width:100%;border-collapse:collapse;margin-top:8px}td{padding:6px 2px;border-top:1px solid #e2e8f0}td+td{text-align:left;font-weight:700}
+.file{background:#fef9c3;border:1px solid #facc15;border-radius:10px;padding:10px;margin:5px 0;font-size:14px}
+.acts select{width:auto;margin:0;padding:8px;font-size:14px}
 [hidden]{display:none!important}#toast{position:fixed;bottom:76px;inset-inline:16px;background:#0f172a;color:#fff;padding:12px;border-radius:10px;text-align:center}
 </style>
 </head>
@@ -43,7 +45,8 @@ table{width:100%;border-collapse:collapse;margin-top:8px}td{padding:6px 2px;bord
   <form id="addForm">
     <input id="name" placeholder="اسم الحالة" required autocomplete="off" list="names">
     <datalist id="names"></datalist>
-    <input id="phone" type="tel" placeholder="رقم الموبايل 01xxxxxxxxx" required autocomplete="off">
+    <div id="file" class="file" hidden></div>
+    <input id="phone" type="tel" placeholder="رقم الموبايل (اختياري)" autocomplete="off">
     <label>فرع المتابعة<select id="branch"></select></label>
     <label>نوع الخدمة<select id="service" required>
       <option value="">اختار</option><option value="ptAdult">علاج طبيعي كبار</option><option value="ptKid">علاج طبيعي أطفال</option><option value="nutrition">متابعة تغذية</option><option value="slim">جلسة تخسيس</option><option value="ems">جلسة EMS</option><option value="meso">حقن ميزوثيرابي</option><option value="peptide">حقن ببتيد</option><option value="speech">تخاطب</option><option value="hijama">حجامة</option><option value="consult">كشف تغذية</option><option value="constipation">إمساك</option><option value="lymph">تصريف ليمفاوي</option>
@@ -59,6 +62,8 @@ table{width:100%;border-collapse:collapse;margin-top:8px}td{padding:6px 2px;bord
     </div>
     <input id="custom" type="date" hidden>
     <small id="preview"></small>
+    <label>ساعة الميعاد (اختياري)<select id="time"></select></label>
+    <textarea id="note" rows="2" placeholder="ملاحظات (اختياري)"></textarea>
     <button class="primary">حفظ الميعاد</button>
   </form>
 </section>
@@ -262,20 +267,50 @@ function setHow(v){byPhone=v;$$("#how button").forEach(b=>b.classList.toggle("on
 $$("#how button").forEach(b=>b.onclick=()=>setHow(!!+b.dataset.p));
 
 // مريض قديم: يملا الرقم/الاسم والفرع من آخر تسجيل ليه
+const clean=s=>String(s).trim().replace(/\s+/g," ");
+// أ إ آ = ا ، ى = ي ، ة = ه عشان نفس الاسم ما يتكررش بكتابة مختلفة
+const norm=s=>clean(s).replace(/[\u064B-\u0652\u0640]/g,"").replace(/[أإآ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه");
+const HOURS=Array.from({length:14},(_,i)=>i+9);
+const hour=h=>h?`${h%12||12}:00 ${h<12?"ص":h<15?"ظ":"م"}`:"";
+const timeOptions=v=>`<option value="">من غير ساعة</option>`+HOURS.map(h=>`<option value="${h}"${+v===h?" selected":""}>${hour(h)}</option>`).join("");
+$("#time").innerHTML=timeOptions("");
+const samePatient=n=>all().filter(a=>norm(a.name)===norm(n));
+// ملف المريض المسجل قبل كده
+function showFile(){
+  const n=$("#name").value, list=n.trim()?samePatient(n).sort((a,b)=>b.date.localeCompare(a.date)):[];
+  $("#file").hidden=!list.length;
+  if(!list.length)return;
+  const ph=list.find(a=>a.phone)?.phone||"من غير رقم";
+  $("#file").innerHTML=`<b>${esc(list[0].name)} مسجل قبل كده</b> · ${esc(ph)}<br>`+list.slice(0,5).map(a=>`${show(a.date)}${a.time?" "+hour(a.time):""} · ${SERVICES[a.service]||""}${a.note?" · "+esc(a.note):""}`).join("<br>")+`<br><b>الحجز ده هيتضاف على ملفه. لو شخص تاني اكتب الاسم رباعي.</b>`;
+}
+$("#name").oninput=showFile;
 const latest=f=>all().filter(f).sort((a,b)=>b.date.localeCompare(a.date))[0];
 const pickBranch=p=>{if(myBranches().includes(p.branch))$("#branch").value=p.branch;$("#service").value=p.service||"";paint()};
-$("#name").onchange=()=>{const n=$("#name").value.trim(), ph=digits($("#phone").value);
-  const p=latest(a=>a.name===n&&a.phone===ph)||latest(a=>a.name===n);if(!p)return;if(!ph)$("#phone").value=p.phone;pickBranch(p)};
+$("#name").onchange=()=>{const n=norm($("#name").value), ph=digits($("#phone").value);showFile();
+  const p=latest(a=>norm(a.name)===n&&a.phone===ph)||latest(a=>norm(a.name)===n);if(!p)return;if(!ph)$("#phone").value=p.phone;pickBranch(p)};
 $("#phone").onchange=()=>{const n=$("#name").value.trim(), ph=digits($("#phone").value);
-  const p=latest(a=>a.phone===ph&&a.name===n)||(!n&&latest(a=>a.phone===ph));if(!p)return;if(!n)$("#name").value=p.name;pickBranch(p)};
+  if(!ph)return;const p=latest(a=>a.phone===ph&&a.name===n)||(!n&&latest(a=>a.phone===ph));if(!p)return;if(!n){$("#name").value=p.name;showFile()}pickBranch(p)};
 
 $("#addForm").onsubmit=e=>{
   e.preventDefault();
-  const name=$("#name").value.trim().replace(/\s+/g," "), phone=digits($("#phone").value), date=followDate(), branch=$("#branch").value, service=$("#service").value;
+  let name=clean($("#name").value), phone=digits($("#phone").value);
+  const date=followDate(), branch=$("#branch").value, service=$("#service").value, time=$("#time").value, note=$("#note").value.trim();
   if(!name)return toast("اكتب الاسم");
-  if(!/^01\d{9}$/.test(phone))return toast("رقم الموبايل لازم 11 رقم ويبدأ بـ 01");
+  if($("#phone").value.trim()&&!/^01\d{9}$/.test(phone))return toast("رقم الموبايل لازم 11 رقم ويبدأ بـ 01");
   if(!date||date<today())return toast("اختار تاريخ من النهارده أو بعده");
   if(!service)return toast("اختار نوع الخدمة");
+  // مفيش اسم مكرر: لو الاسم موجود، الحجز يتضاف على نفس الملف
+  const old=samePatient(name);
+  if(old.length){
+    const known=old.filter(a=>a.phone);
+    const hit=phone?known.find(a=>a.phone===phone):known.sort((a,b)=>b.date.localeCompare(a.date))[0];
+    if(phone&&known.length&&!hit)return alert(`${old[0].name} مسجل قبل كده برقم ${known[0].phone}.\nلو نفس المريض وغيّر رقمه: عدّله من زرار "تعديل". ولو شخص تاني اكتب الاسم رباعي.`);
+    name=(hit||old[0]).name;
+    if(hit)phone=hit.phone;
+    // أول مرة يتكتب له رقم: يتضاف على كل حجوزاته القديمة
+    old.filter(a=>!a.phone&&phone).forEach(a=>{a.phone=phone;updateDoc(ref(a),{phone}).catch(fail)});
+    old.filter(a=>a.phone===phone).forEach(a=>name=a.name);
+  }
   // نفس المريض ونفس الخدمة: مرة واحدة في اليوم، ومرة واحدة لنفس تاريخ المتابعة
   if(all().some(a=>a.phone===phone&&a.name===name&&a.service===service&&(a.date===date||(!byPhone&&a.visit===today()))))
     return alert(`${name} مسجل بالفعل في ${SERVICES[service]}`);
@@ -283,18 +318,19 @@ $("#addForm").onsubmit=e=>{
   // لو الحالة في العيادة (مش حجز تليفون)، فأي ميعاد قديم مفتوح ليها يتقفل على إنه حضر
   if(!byPhone)(data[group]||[]).filter(a=>a.status==="pending"&&a.phone===phone&&a.name===name&&(!a.service||a.service===service||(a.service==="pt"&&service.startsWith("pt"))))
     .forEach(a=>updateDoc(ref(a),{status:"attended",attendedOn:today(),attendedBranch:here,service}).catch(fail));
-  addDoc(collection(db,"groups",group,"appointments"),{name,phone,branch,service,date,status:"pending",visit:byPhone?"":today(),visitBranch:byPhone?"":here,contacted:""}).catch(fail);
-  e.target.reset();paint();if(!me.admin)$("#branch").value=me.branch;setDays(7);setHow(false);
+  addDoc(collection(db,"groups",group,"appointments"),{name,phone,branch,service,date,status:"pending",visit:byPhone?"":today(),visitBranch:byPhone?"":here,contacted:"",time,note}).catch(fail);
+  e.target.reset();paint();showFile();if(!me.admin)$("#branch").value=me.branch;setDays(7);setHow(false);
   toast(`اتسجل ${name} يوم ${show(date)}`);
 };
 
 function card(a){
   const s=state(a), label={attended:"حضر ✅",missed:"مجاش ❌",pending:"منتظر"}[s];
   return `<div class="card ${s}"><b>${esc(a.name)}</b> — ${label}${tag(a.service)}
-  <small>${esc(a.phone)} · ${BRANCHES[a.branch].name}${a.service?" · "+SERVICES[a.service]:""}</small>
-  <small>ميعاده ${show(a.date)}${a.attendedOn?" · حضر "+show(a.attendedOn)+" في "+(BRANCHES[a.attendedBranch]?.name||""):""}${a.contacted?" · اتبعتله رسالة "+show(a.contacted):""}</small>
+  <small>${esc(a.phone||"من غير رقم")} · ${BRANCHES[a.branch].name}${a.service?" · "+SERVICES[a.service]:""}</small>
+  ${a.note?`<small>📝 ${esc(a.note)}</small>`:""}
+  <small>ميعاده ${show(a.date)}${a.time?" الساعة "+hour(a.time):""}${a.attendedOn?" · حضر "+show(a.attendedOn)+" في "+(BRANCHES[a.attendedBranch]?.name||""):""}${a.contacted?" · اتبعتله رسالة "+show(a.contacted):""}</small>
   <div class="acts" data-id="${a.id}" data-g="${a.group}">
-  ${s==="attended"?`<button data-a="undo">تراجع</button>`:`<button data-a="came">حضر</button><button data-a="wa">واتساب</button><button data-a="move">تغيير الميعاد</button>`}
+  ${s==="attended"?`<button data-a="undo">تراجع</button>`:`<button data-a="came">حضر</button>${a.phone?`<button data-a="wa">واتساب</button>`:""}<button data-a="move">تغيير الميعاد</button><select data-time aria-label="ساعة الميعاد">${timeOptions(a.time)}</select>`}
   <button data-a="next">متابعة جديدة</button><button data-a="edit">تعديل</button><button data-a="del">حذف</button></div></div>`;
 }
 
@@ -303,10 +339,11 @@ function absentCard(p){
   // لو اتبعتله عرض من قبل ما يحضر آخر مرة، ما يتحسبش
   const sent=p.offer>p.last?p.offer:"";
   return `<div class="card missed"><b>${esc(a.name)}</b>${tag(a.service)}
-  <small>${esc(a.phone)} · ${BRANCHES[a.branch].name}${a.service?" · "+SERVICES[a.service]:""}</small>
+  <small>${esc(a.phone||"من غير رقم")} · ${BRANCHES[a.branch].name}${a.service?" · "+SERVICES[a.service]:""}</small>
+  ${a.note?`<small>📝 ${esc(a.note)}</small>`:""}
   <small>آخر حضور ${show(p.last)} · بقاله ${daysSince(p.last)} يوم${sent?" · اتبعتله عرض "+show(sent)+" ✅":""}</small>
   <div class="acts" data-id="${a.id}" data-g="${a.group}">
-  <button data-a="offer">واتساب</button><button data-a="next">متابعة جديدة</button></div></div>`;
+  ${a.phone?`<button data-a="offer">واتساب</button>`:""}<button data-a="next">متابعة جديدة</button></div></div>`;
 }
 
 function render(){
@@ -315,7 +352,7 @@ function render(){
   renderReport(list);
   $("#names").innerHTML=[...new Set(list.map(a=>a.name))].map(n=>`<option value="${esc(n)}">`).join("");
   const byBranch=(sec,a)=>{const v=$(`#${sec} .filter`).value;return !v||a.branch===v};
-  const d=$("#date").value, day=list.filter(a=>a.date===d&&byBranch("day",a)).sort((a,b)=>a.name.localeCompare(b.name,"ar"));
+  const d=$("#date").value, day=list.filter(a=>a.date===d&&byBranch("day",a)).sort((a,b)=>(a.time||99)-(b.time||99)||a.name.localeCompare(b.name,"ar"));
   const count=s=>day.filter(a=>state(a)===s).length;
   $("#dayList").innerHTML=day.length?`<p>الإجمالي ${day.length} · حضر ${count("attended")} · منتظر ${count("pending")} · مجاش ${count("missed")}</p>`+day.map(card).join(""):"<p>مفيش مواعيد في اليوم ده</p>";
   const q=$("#search").value.trim(), qd=digits(q);
@@ -346,7 +383,7 @@ $("main").addEventListener("click",e=>{
   if(b.dataset.off){if(confirm("توقف الحساب ده؟"))deleteDoc(doc(db,"users",b.dataset.off)).catch(fail);return}
   if(!b.dataset.a)return;
   const box=b.parentElement, a=data[box.dataset.g].find(x=>x.id===box.dataset.id), act=b.dataset.a;
-  const next=()=>{$("#name").value=a.name;$("#phone").value=a.phone;$("#branch").value=me.admin?a.branch:me.branch;$("#service").value=a.service||"";paint();setDays(7);setHow(false);tab("add");scrollTo(0,0)};
+  const next=()=>{$("#name").value=a.name;$("#phone").value=a.phone;$("#branch").value=me.admin?a.branch:me.branch;$("#service").value=a.service||"";paint();$("#time").value="";$("#note").value="";showFile();setDays(7);setHow(false);tab("add");scrollTo(0,0)};
   if(act==="came"){
     updateDoc(ref(a),{status:"attended",attendedOn:today(),attendedBranch:me.admin?a.branch:me.branch}).catch(fail);
     if(confirm("تسجل له متابعة جديدة؟"))next();
@@ -362,12 +399,14 @@ $("main").addEventListener("click",e=>{
   if(act==="edit"){
     const n=prompt("الاسم",a.name);if(n===null)return;
     const p=prompt("رقم الموبايل",a.phone);if(p===null)return;
-    const name=n.trim().replace(/\s+/g," "), phone=digits(p);
+    const t=prompt("ملاحظات",a.note||"");if(t===null)return;
+    const name=clean(n), phone=digits(p);
     if(!name)return toast("اكتب الاسم");
-    if(!/^01\d{9}$/.test(phone))return toast("رقم الموبايل لازم 11 رقم ويبدأ بـ 01");
+    if(p.trim()&&!/^01\d{9}$/.test(phone))return toast("رقم الموبايل لازم 11 رقم ويبدأ بـ 01");
+    if(norm(name)!==norm(a.name)&&samePatient(name).length)return toast("الاسم ده مسجل قبل كده");
     // يتعدل في كل مواعيد نفس الحالة
     data[a.group].filter(x=>x.name===a.name&&x.phone===a.phone)
-      .forEach(x=>updateDoc(ref(x),{name,phone}).catch(fail));
+      .forEach(x=>updateDoc(ref(x),x.id===a.id?{name,phone,note:t.trim()}:{name,phone}).catch(fail));
     toast("اتعدلت البيانات");
   }
   if(act==="del"&&confirm(`حذف ميعاد ${a.name}؟`))deleteDoc(ref(a)).catch(fail);
@@ -382,10 +421,16 @@ $("main").addEventListener("click",e=>{
     const br=BRANCHES[a.branch].name;
     const msg=state(a)==="missed"
       ?`أهلاً ${a.name}، مع حضرتك عيادة دكتور أحمد (${br}). كان ميعاد متابعتك يوم ${show(a.date)}. نحب نطمن على حضرتك ونحدد ميعاد جديد.`
-      :`أهلاً ${a.name}، بنفكر حضرتك بميعاد متابعتك مع دكتور أحمد (${br}) يوم ${show(a.date)}.`;
+      :`أهلاً ${a.name}، بنفكر حضرتك بميعاد متابعتك مع دكتور أحمد (${br}) يوم ${show(a.date)}${a.time?" الساعة "+hour(a.time):""}.`;
     window.open(`https://wa.me/2${a.phone}?text=${encodeURIComponent(msg)}`,"_blank");
     updateDoc(ref(a),{contacted:today()}).catch(fail);
   }
+});
+
+$("main").addEventListener("change",e=>{
+  const t=e.target;if(!t.matches("select[data-time]"))return;
+  const box=t.parentElement, a=data[box.dataset.g].find(x=>x.id===box.dataset.id);
+  updateDoc(ref(a),{time:t.value,contacted:""}).catch(fail);
 });
 
 // إضافة سكرتيرة من غير ما الدكتور يخرج من حسابه
