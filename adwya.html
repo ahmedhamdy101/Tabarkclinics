@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="الأدوية">
+<meta name="theme-color" content="#1e3a8a">
+<title>الأدوية</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Tahoma,sans-serif;background:#f1f5f9;color:#0f172a;font-size:16px}
+header{background:#1e3a8a;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
+main{max-width:620px;margin:auto;padding:12px 12px 90px}
+input,select,textarea,button{font:inherit;border-radius:10px;border:1px solid #cbd5e1;padding:11px;background:#fff;color:inherit}
+input,select,textarea{width:100%;margin:4px 0 8px}button{cursor:pointer}
+.primary{background:#1e3a8a;color:#fff;border:0;width:100%;margin-top:8px;font-weight:700}
+.card{background:#fff;border-radius:12px;padding:12px;margin:8px 0;border-right:6px solid #dc2626}
+.card.part{border-color:#f59e0b}.card.done{border-color:#16a34a}.card.off{border-color:#94a3b8;opacity:.6}.card.off b{text-decoration:line-through}
+.card small{display:block;color:#475569;margin:3px 0}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.acts button{padding:8px 10px;font-size:14px}
+.warn{background:#fef9c3;border:1px solid #facc15;border-radius:10px;padding:10px;margin:8px 0}
+.trial{background:#fed7aa;text-align:center;padding:6px;font-weight:700}
+s{color:#94a3b8}details{margin-top:6px;font-size:14px}
+table{width:100%;border-collapse:collapse;margin-top:6px;font-size:14px}td,th{padding:6px 2px;border-top:1px solid #e2e8f0;text-align:right}
+nav{position:fixed;bottom:0;inset-inline:0;background:#fff;border-top:1px solid #e2e8f0;display:flex}
+nav button{flex:1;border:0;border-radius:0;padding:14px 2px}nav button.on{color:#1e3a8a;font-weight:700;border-top:3px solid #1e3a8a}
+[hidden]{display:none!important}#toast{position:fixed;bottom:76px;inset-inline:16px;background:#0f172a;color:#fff;padding:12px;border-radius:10px;text-align:center}
+</style>
+</head>
+<body>
+<header><b>أدوية العيادة</b><button id="out" hidden>خروج</button></header>
+<div class="trial" id="trial" hidden>نسخة تجريبية · اكتب بيانات وهمية</div>
+<main>
+<section id="login">
+  <form id="loginForm">
+    <input id="email" type="email" placeholder="الإيميل" required dir="ltr">
+    <input id="pass" type="password" placeholder="كلمة السر" required dir="ltr">
+    <button class="primary">دخول</button>
+  </form>
+</section>
+
+<section id="add" hidden>
+  <h3 id="formTitle">أوردر جديد</h3>
+  <form id="form">
+    <input id="company" placeholder="اسم الشركة" list="companies" required autocomplete="off">
+    <input id="item" placeholder="اسم الصنف (مثلاً ريجي ماكس)" list="items" required autocomplete="off">
+    <datalist id="companies"></datalist><datalist id="items"></datalist>
+    <label>تاريخ وصول الأوردر<input id="date" type="date" required></label>
+    <label>عدد العلب<input id="qty" type="number" min="1" step="1" inputmode="numeric" required></label>
+    <label>سعر العلبة قبل الخصم<input id="price" type="number" min="0" step="0.01" inputmode="decimal" required></label>
+    <label>نسبة الخصم %<input id="discount" type="number" min="0" max="100" step="0.01" inputmode="decimal" value="0"></label>
+    <label>قطور خدت كام علبة<input id="qq" type="number" min="0" step="1" inputmode="numeric" value="0"></label>
+    <label>بونص (اختياري)<input id="bonus" type="number" min="0" step="1" inputmode="numeric"></label>
+    <label>منهم لقطور<input id="bq" type="number" min="0" step="1" inputmode="numeric"></label>
+    <label>نبهني لو مادفعتش بعد كام يوم (سيبها فاضية لو الشركة سايباك براحتك)<input id="alert" type="number" min="1" step="1" inputmode="numeric"></label>
+    <textarea id="note" rows="2" placeholder="ملحوظة (اختياري)"></textarea>
+    <div class="warn" id="calc" hidden></div>
+    <button class="primary" id="save">حفظ الأوردر</button>
+    <button type="button" class="primary" id="cancelEdit" hidden>إلغاء التعديل</button>
+  </form>
+</section>
+
+<section id="orders" hidden>
+  <select id="fCompany"></select>
+  <select id="fStatus"><option value="">كل الأوردرات</option><option value="open">اللي لسه عليه فلوس</option><option value="done">المدفوع</option><option value="off">الملغي</option></select>
+  <div id="list"></div>
+</section>
+
+<section id="account" hidden><div id="accountBox"></div></section>
+
+<section id="report" hidden>
+  <label>السنة<select id="year"></select></label>
+  <div id="reportBox"></div>
+  <button type="button" class="primary" id="export">تنزيل كل الداتا Excel</button>
+</section>
+</main>
+<nav id="nav" hidden>
+  <button data-t="add">أوردر جديد</button>
+  <button data-t="orders">الأوردرات</button>
+  <button data-t="account">الحساب</button>
+  <button data-t="report">التقارير</button>
+</nav>
+<div id="toast" hidden></div>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,addDoc,updateDoc,onSnapshot} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig={apiKey:"AIzaSyD3idN0-fXVuTdsKRd2X5znqYYw1_MKSU8",authDomain:"hamdy-clinics.firebaseapp.com",projectId:"hamdy-clinics",appId:"1:904450897743:web:95c5013701b060c9ab773a"};
+const ADMIN_EMAIL="manitch101@gmail.com";
+const TRIAL=true; // لما نخلص التجربة تبقى false، والبيانات الحقيقية تتحفظ في مكان منفصل
+const COL=TRIAL?"medTest":"med";
+
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+// اسم مختلف عشان الدخول هنا ميأثرش على ابلكيشن المواعيد
+const app=initializeApp(firebaseConfig,"meds"), auth=getAuth(app);
+const db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
+let orders=[], unsub=null, editing=null;
+
+const WHO={qutour:"قطور",hamdy:"حمدي"};
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const today=()=>iso(new Date());
+const show=s=>s?s.split("-").reverse().join("/"):"";
+const when=s=>new Date(s).toLocaleString("ar-EG-u-nu-latn",{weekday:"long",day:"numeric",month:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const clean=s=>String(s).trim().replace(/\s+/g," ");
+const round=n=>Math.round(n*100)/100;
+const money=n=>round(n).toLocaleString("en-US");
+const sum=(a,f)=>round(a.reduce((t,x)=>t+f(x),0));
+const toast=m=>{const t=$("#toast");t.textContent=m;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,3500)};
+const fail=e=>{console.error(e);toast(e.code==="permission-denied"?"الـ Rules لسه مش مسموح فيها":"حصلت مشكلة: "+(e.code||e.message))};
+const log=(o,text)=>[...(o.history||[]),{at:new Date().toISOString(),text}];
+const save=(o,data,text)=>updateDoc(doc(db,COL,o.id),{...data,history:log(o,text)}).catch(fail);
+
+// الحساب كله: نصيب كل طرف، اللي اتدفع، والباقي، واللي قطور عليها لحمدي
+function calc(o){
+  const unit=o.price*(1-o.discount/100), total=round(unit*o.qty), qShare=round(unit*o.qq), hShare=round(total-qShare);
+  const pays=(o.payments||[]).filter(p=>!p.off);
+  const paid=k=>sum(pays.filter(p=>p.type==="pay"&&p.of===k),p=>p.amount);
+  const qPaid=paid("qutour"), hPaid=paid("hamdy");
+  const owed=round(sum(pays.filter(p=>p.type==="pay"&&p.of==="qutour"&&p.by==="hamdy"),p=>p.amount)-sum(pays.filter(p=>p.type==="back"),p=>p.amount));
+  const qLeft=round(qShare-qPaid), hLeft=round(hShare-hPaid);
+  return {unit:round(unit),total,qShare,hShare,qPaid,hPaid,qLeft,hLeft,left:round(qLeft+hLeft),owed};
+}
+const age=o=>Math.floor((Date.parse(today())-Date.parse(o.date))/864e5);
+const late=o=>!o.off&&o.alert&&calc(o).left>0&&age(o)>=o.alert;
+
+function readForm(){
+  const n=id=>+$("#"+id).value||0;
+  return {company:clean($("#company").value),item:clean($("#item").value),date:$("#date").value,qty:n("qty"),price:n("price"),discount:n("discount"),
+    qq:n("qq"),bonus:n("bonus"),bq:n("bq"),alert:n("alert"),note:$("#note").value.trim()};
+}
+function preview(){
+  const o=readForm(), c=calc(o);
+  $("#calc").hidden=!(o.qty&&o.price);
+  $("#calc").innerHTML=`العلبة بعد الخصم: <b>${money(c.unit)}</b><br>الإجمالي: <b>${money(c.total)}</b><br>قطور (${o.qq} علبة): <b>${money(c.qShare)}</b><br>حمدي (${o.qty-o.qq} علبة): <b>${money(c.hShare)}</b>`;
+}
+const NAMES={company:"الشركة",item:"الصنف",date:"التاريخ",qty:"العدد",price:"السعر",discount:"الخصم",qq:"علب قطور",bonus:"البونص",bq:"بونص قطور",alert:"مهلة التنبيه",note:"الملحوظة"};
+function resetForm(){editing=null;$("#form").reset();$("#date").value=today();$("#formTitle").textContent="أوردر جديد";$("#save").textContent="حفظ الأوردر";$("#cancelEdit").hidden=true;preview()}
+
+$("#form").onsubmit=e=>{
+  e.preventDefault();
+  const o=readForm();
+  if(!o.company||!o.item)return toast("اكتب الشركة والصنف");
+  if(!Number.isInteger(o.qty)||o.qty<1)return toast("عدد العلب مش مظبوط");
+  if(o.price<0||o.discount<0||o.discount>100)return toast("راجع السعر والخصم");
+  if(o.qq<0||o.qq>o.qty)return toast("علب قطور أكتر من الأوردر");
+  if(o.bq<0||o.bq>o.bonus)return toast("بونص قطور أكتر من البونص");
+  if(editing){
+    const old=orders.find(x=>x.id===editing), c=calc({...old,...o});
+    if(c.qLeft<0||c.hLeft<0)return toast("المدفوع أكتر من النصيب الجديد، ألغي الدفعة الأول");
+    const changes=Object.keys(NAMES).filter(k=>String(old[k]??"")!==String(o[k])).map(k=>`${NAMES[k]}: كان "${old[k]||"فاضي"}" وبقى "${o[k]||"فاضي"}"`);
+    if(changes.length)save(old,o,"تعديل · "+changes.join(" ، "));
+    toast(changes.length?"اتحفظ التعديل":"مفيش تغيير");
+  }else{
+    addDoc(collection(db,COL),{...o,off:false,payments:[],history:log({},"اتسجل الأوردر")}).catch(fail);
+    toast("اتسجل الأوردر");
+  }
+  resetForm();tab("orders");
+};
+$("#form").oninput=preview;
+$("#cancelEdit").onclick=()=>{resetForm();tab("orders")};
+// مهلة التنبيه بتيجي من آخر أوردر لنفس الشركة
+$("#company").onchange=()=>{if(editing)return;const last=orders.filter(o=>o.company===clean($("#company").value)).sort((a,b)=>b.date.localeCompare(a.date))[0];if(last)$("#alert").value=last.alert||""};
+
+function card(o){
+  const c=calc(o), cls=o.off?"off":c.left<=0?"done":c.qPaid+c.hPaid>0?"part":"";
+  const label=o.off?"ملغي":c.left<=0?"مدفوع ✅":c.qPaid+c.hPaid>0?"مدفوع جزء":"بريبيد (لسه)";
+  const btn=(a,t)=>`<button data-a="${a}" data-id="${o.id}">${t}</button>`;
+  const pays=(o.payments||[]).map((p,i)=>{
+    const t=p.type==="back"?`قطور ردّت لحمدي ${money(p.amount)}`:`${WHO[p.by]} دفع ${money(p.amount)}${p.by!==p.of?" عن "+WHO[p.of]:""}`;
+    const line=`${show(p.date)} · ${t}${p.note?" · "+esc(p.note):""}`;
+    return p.off?`<small><s>${line}</s> (ملغية)</small>`:`<small>💵 ${line} ${o.off?"":`<button data-a="unpay" data-id="${o.id}" data-i="${i}">إلغاء</button>`}</small>`;
+  }).join("");
+  return `<div class="card ${cls}"><b>${esc(o.item)}</b> — ${label}
+  <small>${esc(o.company)} · وصل ${show(o.date)}${late(o)?` · ⚠️ بقاله ${age(o)} يوم`:""}</small>
+  <small>${o.qty} علبة${o.bonus?` + ${o.bonus} بونص`:""} · ${money(o.price)} · خصم ${o.discount}% · الإجمالي <b>${money(c.total)}</b></small>
+  <small>قطور ${o.qq}${o.bq?`+${o.bq}`:""} علبة: ${money(c.qShare)} (باقي ${money(c.qLeft)})</small>
+  <small>حمدي ${o.qty-o.qq}${o.bonus-o.bq>0?`+${o.bonus-o.bq}`:""} علبة: ${money(c.hShare)} (باقي ${money(c.hLeft)})</small>
+  ${c.owed>0&&!o.off?`<small><b>قطور عليها لحمدي ${money(c.owed)}</b></small>`:""}
+  ${o.note?`<small>📝 ${esc(o.note)}</small>`:""}${pays}
+  <div class="acts">${o.off?btn("restore","رجّع الأوردر"):
+    (c.qLeft>0?btn("q","قطور دفعت")+btn("hq","حمدي دفع عن قطور"):"")+(c.hLeft>0?btn("h","حمدي دفع"):"")+
+    (c.qLeft>0&&c.hLeft>0?btn("all","حمدي دفع الباقي كله"):"")+(c.owed>0?btn("back","قطور ردّت"):"")+btn("edit","تعديل")+btn("off","إلغاء الأوردر")}</div>
+  <details><summary>سجل التعديلات (${(o.history||[]).length})</summary>${(o.history||[]).map(h=>`<small>${when(h.at)}<br>${esc(h.text)}</small>`).join("")}</details></div>`;
+}
+
+$("main").addEventListener("click",e=>{
+  const b=e.target.closest("button[data-a]");if(!b)return;
+  const o=orders.find(x=>x.id===b.dataset.id), a=b.dataset.a, c=calc(o), payments=o.payments||[];
+  if(a==="edit"){
+    editing=o.id;for(const k of Object.keys(NAMES))$("#"+k).value=o[k]||(["qq","discount"].includes(k)?0:"");
+    $("#formTitle").textContent="تعديل الأوردر";$("#save").textContent="حفظ التعديل";$("#cancelEdit").hidden=false;preview();tab("add");scrollTo(0,0);return;
+  }
+  if(a==="off"){if(confirm("تلغي الأوردر؟ هيفضل ظاهر في الملغي"))save(o,{off:true},"اتلغى الأوردر");return}
+  if(a==="restore")return save(o,{off:false},"رجع الأوردر بعد الإلغاء");
+  if(a==="unpay"){
+    const i=+b.dataset.i, p=payments[i], next=payments.map((x,j)=>j===i?{...x,off:true}:x);
+    if(calc({...o,payments:next}).owed<0)return toast("ألغي فلوس قطور اللي ردّتها الأول");
+    if(confirm(`تلغي ${money(p.amount)}؟`))save(o,{payments:next},`اتلغت ${p.type==="back"?"فلوس قطور المردودة":"دفعة "+WHO[p.by]} ${money(p.amount)}`);
+    return;
+  }
+  const max={q:c.qLeft,hq:c.qLeft,h:c.hLeft,all:c.left,back:c.owed}[a];
+  let amount=max;
+  if(a==="all"){if(!confirm(`حمدي دفع ${money(max)}؟`))return}
+  else{
+    const v=prompt(`المبلغ (الباقي ${money(max)})`,max);if(v===null)return;
+    amount=round(+v.replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/٫/g,".").replace(/[,٬\s]/g,""));
+    if(!(amount>0)||amount>max)return toast("المبلغ مش مظبوط");
+  }
+  const note=prompt("ملحوظة (اختياري)","");if(note===null)return;
+  const date=today(), base={date,note:note.trim(),off:false};
+  const add=a==="back"?[{...base,type:"back",amount}]
+    :a==="all"?[{...base,type:"pay",by:"hamdy",of:"hamdy",amount:c.hLeft},{...base,type:"pay",by:"hamdy",of:"qutour",amount:c.qLeft}]
+    :[{...base,type:"pay",by:a==="q"?"qutour":"hamdy",of:a==="h"?"hamdy":"qutour",amount}];
+  const text=a==="back"?`قطور ردّت لحمدي ${money(amount)}`:`دفعة ${money(amount)} · دفعها ${WHO[add[0].by]}`;
+  save(o,{payments:[...payments,...add]},text);
+});
+
+function render(){
+  const live=orders.filter(o=>!o.off), byDate=(a,b)=>b.date.localeCompare(a.date);
+  const uniq=k=>[...new Set(orders.map(o=>o[k]))].sort();
+  $("#companies").innerHTML=uniq("company").map(v=>`<option value="${esc(v)}">`).join("");
+  $("#items").innerHTML=uniq("item").map(v=>`<option value="${esc(v)}">`).join("");
+  const fc=$("#fCompany").value;
+  $("#fCompany").innerHTML=`<option value="">كل الشركات</option>`+uniq("company").map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join("");
+  $("#fCompany").value=fc;
+  const st=$("#fStatus").value;
+  const list=orders.filter(o=>(!fc||o.company===fc)&&(st==="off"?o.off:st==="open"?!o.off&&calc(o).left>0:st==="done"?!o.off&&calc(o).left<=0:true)).sort(byDate);
+  const alerts=live.filter(late);
+  $("#list").innerHTML=(alerts.length?`<div class="warn">⚠️ <b>${alerts.length}</b> أوردر عدى مهلته ولسه ما اتدفعش:<br>${alerts.map(o=>`${esc(o.item)} (${esc(o.company)}): ${money(calc(o).left)}`).join("<br>")}</div>`:"")+(list.map(card).join("")||"<p>مفيش أوردرات</p>");
+
+  const owed=sum(live,o=>calc(o).owed);
+  $("#accountBox").innerHTML=`<div class="card part"><b>للشركات (الباقي): ${money(sum(live,o=>calc(o).left))}</b>
+    <small>على قطور ${money(sum(live,o=>calc(o).qLeft))} · على حمدي ${money(sum(live,o=>calc(o).hLeft))}</small></div>
+    <div class="card"><b>قطور عليها لحمدي: ${money(owed)}</b></div>
+    <table><tr><th>الشركة</th><th>الباقي ليها</th></tr>${uniq("company").map(n=>[n,sum(live.filter(o=>o.company===n),o=>calc(o).left)]).filter(x=>x[1]>0).map(([n,v])=>`<tr><td>${esc(n)}</td><td>${money(v)}</td></tr>`).join("")}</table>`;
+
+  const years=[...new Set([today().slice(0,4),...orders.flatMap(o=>[o.date,...(o.payments||[]).map(p=>p.date)]).map(d=>d.slice(0,4))])].sort().reverse();
+  const y=$("#year").value||years[0];
+  $("#year").innerHTML=years.map(v=>`<option>${v}</option>`).join("");$("#year").value=y;
+  const mine=live.filter(o=>o.date.startsWith(y));
+  const pays=live.flatMap(o=>o.payments||[]).filter(p=>!p.off&&p.type==="pay"&&p.date.startsWith(y));
+  $("#reportBox").innerHTML=`<div class="card done"><b>إجمالي المدفوع للشركات في ${y}: ${money(sum(pays,p=>p.amount))}</b>
+    <small>دفعه حمدي ${money(sum(pays.filter(p=>p.by==="hamdy"),p=>p.amount))} · دفعته قطور ${money(sum(pays.filter(p=>p.by==="qutour"),p=>p.amount))}</small></div>`+
+    [...new Set(mine.map(o=>o.company))].sort().map(n=>{
+      const co=mine.filter(o=>o.company===n);
+      return `<div class="card part"><b>${esc(n)}</b><small>قيمة الأوردرات ${money(sum(co,o=>calc(o).total))}</small><table><tr><th>الصنف</th><th>علب</th><th>بونص</th><th>قطور</th><th>حمدي</th></tr>${
+        [...new Set(co.map(o=>o.item))].map(i=>{const r=co.filter(o=>o.item===i);return `<tr><td>${esc(i)}</td><td>${sum(r,o=>o.qty)}</td><td>${sum(r,o=>o.bonus)}</td><td>${sum(r,o=>o.qq+o.bq)}</td><td>${sum(r,o=>o.qty-o.qq+o.bonus-o.bq)}</td></tr>`}).join("")}</table></div>`;
+    }).join("");
+}
+$("#fCompany").onchange=$("#fStatus").onchange=$("#year").onchange=render;
+
+$("#export").onclick=async()=>{
+  try{
+    if(!orders.length)return toast("مفيش داتا لسه");
+    const X=await import("https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs"), book=X.utils.book_new();
+    const add=(name,rows)=>X.utils.book_append_sheet(book,X.utils.json_to_sheet(rows),name);
+    add("الأوردرات",orders.map(o=>{const c=calc(o);return {"الشركة":o.company,"الصنف":o.item,"التاريخ":show(o.date),"العدد":o.qty,"البونص":o.bonus,"السعر":o.price,"الخصم %":o.discount,"الإجمالي":c.total,"علب قطور":o.qq,"نصيب قطور":c.qShare,"نصيب حمدي":c.hShare,"الباقي":c.left,"قطور عليها لحمدي":c.owed,"ملغي":o.off?"أيوه":"","ملحوظة":o.note}}));
+    add("الدفعات",orders.flatMap(o=>(o.payments||[]).map(p=>({"الشركة":o.company,"الصنف":o.item,"التاريخ":show(p.date),"النوع":p.type==="back"?"قطور ردّت":"دفعة","مين دفع":WHO[p.by]||"قطور","عن":WHO[p.of]||"حمدي","المبلغ":p.amount,"ملغية":p.off||o.off?"أيوه":"","ملحوظة":p.note}))));
+    add("سجل التعديلات",orders.flatMap(o=>(o.history||[]).map(h=>({"الشركة":o.company,"الصنف":o.item,"الوقت":when(h.at),"التعديل":h.text}))));
+    book.Workbook={Views:[{RTL:true}]};
+    X.writeFile(book,`adwya-${today()}.xlsx`);
+  }catch(e){fail(e)}
+};
+
+function tab(t){$$("section").forEach(s=>s.hidden=s.id!==t);$$("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));render()}
+$$("nav button").forEach(b=>b.onclick=()=>tab(b.dataset.t));
+$("#loginForm").onsubmit=e=>{e.preventDefault();signInWithEmailAndPassword(auth,$("#email").value.trim(),$("#pass").value).catch(()=>toast("الإيميل أو كلمة السر غلط، أو مفيش نت"))};
+$("#out").onclick=()=>signOut(auth);
+onAuthStateChanged(auth,user=>{
+  unsub?.();unsub=null;orders=[];render();resetForm();
+  $$("section").forEach(s=>s.hidden=true);$("#nav").hidden=$("#out").hidden=$("#trial").hidden=true;
+  if(!user){$("#login").hidden=false;return}
+  if(user.email.toLowerCase()!==ADMIN_EMAIL){toast("الحساب ده مش مسموح له");return signOut(auth)}
+  $("#nav").hidden=$("#out").hidden=false;$("#trial").hidden=!TRIAL;
+  unsub=onSnapshot(collection(db,COL),s=>{orders=s.docs.map(d=>({...d.data(),id:d.id}));render()},fail);
+  tab("add");
+});
+</script>
+</body>
+</html>
