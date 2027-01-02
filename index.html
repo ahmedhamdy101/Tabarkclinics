@@ -130,6 +130,8 @@ table{width:100%;border-collapse:collapse;margin-top:8px}td{padding:6px 2px;bord
   <div class="chips"><button type="button" id="mvW1">بعد أسبوع</button><button type="button" id="mvW2">بعد أسبوعين</button></div>
   <div class="mvhead"><button type="button" id="mvPrev">الشهر اللي فات</button><b id="mvMonth"></b><button type="button" id="mvNext">الشهر الجاي</button></div>
   <div class="mvgrid" id="mvGrid"></div>
+  <label>الفرع<select id="mvBranch"></select></label>
+  <label>الساعة (اختياري)<select id="mvTime"></select></label>
   <button type="button" class="primary" id="mvOk">تأكيد</button>
   <div class="chips"><button type="button" id="mvCancel">إلغاء</button></div>
 </div></div>
@@ -481,6 +483,8 @@ function openMove(a){
   $("#mvName").textContent=a.name;
   $("#mvOld").textContent="ميعاده الحالي: "+longDate(a.date);
   pickMove(a.date<today()?today():a.date);
+  $("#mvBranch").innerHTML=options(myBranches());$("#mvBranch").value=a.branch;
+  $("#mvTime").innerHTML=timeOptions(a.time);
   $("#mv").hidden=false;
 }
 $("#mvGrid").onclick=e=>{const b=e.target.closest("button");if(b){mvDate=b.dataset.v;paintMove()}};
@@ -491,9 +495,18 @@ $("#mvNext").onclick=()=>{mvView.setMonth(mvView.getMonth()+1);paintMove()};
 $("#mvCancel").onclick=()=>{$("#mv").hidden=true};
 $("#mvOk").onclick=()=>{
   if(mvDate<today())return toast("اختار تاريخ من النهارده أو بعده");
-  updateDoc(ref(mvApp),{date:mvDate,contacted:""}).catch(fail);
+  const branch=$("#mvBranch").value, group=BRANCHES[branch].group;
+  const change={date:mvDate,branch,time:$("#mvTime").value,contacted:""};
+  if(group===mvApp.group)updateDoc(ref(mvApp),change).catch(fail);
+  else{
+    // فرع في مكان تاني: الحجز يتنقل له ويتمسح من القديم مرة واحدة، فميتكررش
+    const {id,group:from,...rest}=mvApp, batch=writeBatch(db);
+    batch.set(doc(db,"groups",group,"appointments",id),JSON.parse(JSON.stringify({...rest,...change})));
+    batch.delete(ref(mvApp));
+    batch.commit().catch(fail);
+  }
   $("#mv").hidden=true;
-  toast("الميعاد بقى "+longDate(mvDate));
+  toast(`الميعاد بقى ${longDate(mvDate)} في ${BRANCHES[branch].name}`);
 };
 
 $("main").addEventListener("click",e=>{
@@ -609,8 +622,8 @@ $("#restoreFile").onchange=async e=>{
     if(!sheet)return alert("الملف ده مش نسخة منزلة من الابلكيشن");
     const rows=XLSX.utils.sheet_to_json(sheet,{defval:""});
     const groups=new Set(Object.values(BRANCHES).map(b=>b.group)), have=new Set();
-    for(const g of groups)(await getDocsFromServer(collection(db,"groups",g,"appointments"))).forEach(d=>have.add(g+"/"+d.id));
-    const missing=rows.filter(r=>groups.has(r.group)&&/^[A-Za-z0-9]+$/.test(r.id)&&r.name&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)&&!have.has(r.group+"/"+r.id));
+    for(const g of groups)(await getDocsFromServer(collection(db,"groups",g,"appointments"))).forEach(d=>have.add(d.id));
+    const missing=rows.filter(r=>groups.has(r.group)&&/^[A-Za-z0-9]+$/.test(r.id)&&r.name&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)&&!have.has(r.id));
     if(!missing.length)return alert("مفيش حجوزات ناقصة، كل اللي في الملف موجود");
     if(!confirm(`هيرجع ${missing.length} حجز ناقص. أكمل؟`))return;
     for(let i=0;i<missing.length;i+=400){
