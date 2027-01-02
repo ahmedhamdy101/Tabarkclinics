@@ -25,6 +25,7 @@ nav button{flex:1;border:0;border-radius:0;padding:14px 4px}nav button.on{color:
 select.s-ptAdult,select.s-ptKid,select.s-ems{color:#fff;font-weight:700}select option{background:#fff;color:#0f172a}
 table{width:100%;border-collapse:collapse;margin-top:8px}td{padding:6px 2px;border-top:1px solid #e2e8f0}td+td{text-align:left;font-weight:700}
 .file{background:#fef9c3;border:1px solid #facc15;border-radius:10px;padding:10px;margin:5px 0;font-size:14px}
+.who{background:#fff;border-radius:10px;padding:8px;margin:6px 0}.book{margin:6px 0}.file button{padding:8px 12px;margin-top:4px}
 .acts select{width:auto;margin:0;padding:8px;font-size:14px}
 #mv{position:fixed;inset:0;z-index:9;background:#0f172a99;display:flex;align-items:center;justify-content:center;padding:10px}
 .mvbox{background:#fff;border-radius:16px;padding:14px;width:100%;max-width:440px;max-height:96vh;overflow:auto;text-align:center}
@@ -49,8 +50,7 @@ table{width:100%;border-collapse:collapse;margin-top:8px}td{padding:6px 2px;bord
 
 <section id="add" hidden>
   <form id="addForm">
-    <input id="name" placeholder="اسم الحالة" required autocomplete="off" list="names">
-    <datalist id="names"></datalist>
+    <input id="name" placeholder="اسم الحالة" required autocomplete="off">
     <div id="file" class="file" hidden></div>
     <input id="phone" type="tel" placeholder="رقم الموبايل (اختياري)" autocomplete="off">
     <label>فرع المتابعة<select id="branch"></select></label>
@@ -316,14 +316,39 @@ const hour=h=>h?`${h%12||12}:00 ${h<12?"ص":h<15?"ظ":"م"}`:"";
 const timeOptions=v=>`<option value="">من غير ساعة</option>`+HOURS.map(h=>`<option value="${h}"${+v===h?" selected":""}>${hour(h)}</option>`).join("");
 $("#time").innerHTML=timeOptions("");
 const samePatient=n=>all().filter(a=>norm(a.name)===norm(n));
-// ملف المريض المسجل قبل كده
+// وانت بتكتب الاسم: المرضى المطابقين وحجز كل واحد
+let fileHtml="";
+const bookingLine=a=>`${longDate(a.date)}${a.time?" الساعة "+hour(a.time):""}<br>${SERVICES[a.service]||""} · ${BRANCHES[a.branch].name}${a.note?" · "+esc(a.note):""}`;
+const moveBtn=a=>`<button type="button" data-mv="${a.id}" data-g="${a.group}">تعديل الميعاد ده</button>`;
 function showFile(){
-  const n=$("#name").value, list=n.trim()?samePatient(n).sort((a,b)=>b.date.localeCompare(a.date)):[];
-  $("#file").hidden=!list.length;
-  if(!list.length)return;
-  const ph=list.find(a=>a.phone)?.phone||"من غير رقم";
-  $("#file").innerHTML=`<b>${esc(list[0].name)} مسجل قبل كده</b> · ${esc(ph)}<br>`+list.slice(0,5).map(a=>`${show(a.date)}${a.time?" "+hour(a.time):""} · ${SERVICES[a.service]||""}${a.note?" · "+esc(a.note):""}`).join("<br>")+`<br><b>الحجز ده هيتضاف على ملفه. لو شخص تاني اكتب الاسم رباعي.</b>`;
+  const q=norm($("#name").value), people=new Map();
+  if(q.length>=2)for(const a of all()){
+    if(!norm(a.name).includes(q))continue;
+    const k=a.phone+"|"+a.name;
+    if(!people.has(k))people.set(k,[]);
+    people.get(k).push(a);
+  }
+  // الاسم المطابق بالظبط الأول، وبعده اللي بيبدأ بنفس الحروف
+  const rank=l=>{const n=norm(l[0].name);return n===q?0:n.startsWith(q)?1:2};
+  const found=[...people.values()].sort((a,b)=>rank(a)-rank(b)||a[0].name.localeCompare(b[0].name,"ar"));
+  const html=found.slice(0,5).map(l=>{
+    l.sort((a,b)=>a.date.localeCompare(b.date));
+    const next=l.filter(a=>a.status==="pending"&&a.date>=today()), last=l[l.length-1];
+    return `<div class="who"><b>${esc(last.name)}</b> · ${esc(last.phone||"من غير رقم")}`+
+      (next.length?next.map(a=>`<div class="book">📅 محجوز: ${bookingLine(a)}<br>${moveBtn(a)}</div>`).join("")
+        :`<div class="book">مالوش حجز جاي. آخر ميعاد: ${bookingLine(last)}${state(last)==="missed"?" (مجاش ❌)<br>"+moveBtn(last):""}</div>`)+
+      `<button type="button" data-pick="${last.id}" data-g="${last.group}">حجز جديد على ملفه</button></div>`;
+  }).join("")+(found.length>5?`<small>فيه ${found.length-5} كمان، كمل كتابة الاسم</small>`:"");
+  $("#file").hidden=!html;
+  // منغيرش الشاشة لو مفيش جديد، عشان أول دوسة على الزرار ما تضيعش
+  if(html!==fileHtml)$("#file").innerHTML=fileHtml=html;
 }
+$("#file").onclick=e=>{
+  const b=e.target.closest("button");if(!b)return;
+  const a=(data[b.dataset.g]||[]).find(x=>x.id===(b.dataset.mv||b.dataset.pick));if(!a)return;
+  if(b.dataset.mv)return openMove(a);
+  $("#name").value=a.name;$("#phone").value=a.phone;pickBranch(a);showFile();
+};
 $("#name").oninput=showFile;
 const latest=f=>all().filter(f).sort((a,b)=>b.date.localeCompare(a.date))[0];
 const pickBranch=p=>{if(myBranches().includes(p.branch))$("#branch").value=p.branch;$("#service").value=p.service||"";paint()};
@@ -391,7 +416,7 @@ function render(){
   if(!me)return;
   const list=all();
   renderReport(list);
-  $("#names").innerHTML=[...new Set(list.map(a=>a.name))].map(n=>`<option value="${esc(n)}">`).join("");
+  showFile();
   const byBranch=(sec,a)=>{const v=$(`#${sec} .filter`).value;return !v||a.branch===v};
   const d=$("#date").value, day=list.filter(a=>a.date===d&&byBranch("day",a)).sort((a,b)=>(a.time||99)-(b.time||99)||a.name.localeCompare(b.name,"ar"));
   // تذكير بكرة: اللي لسه متبعتلوش يطلع الأول
