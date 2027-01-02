@@ -26,6 +26,12 @@ select.s-ptAdult,select.s-ptKid,select.s-ems{color:#fff;font-weight:700}select o
 table{width:100%;border-collapse:collapse;margin-top:8px}td{padding:6px 2px;border-top:1px solid #e2e8f0}td+td{text-align:left;font-weight:700}
 .file{background:#fef9c3;border:1px solid #facc15;border-radius:10px;padding:10px;margin:5px 0;font-size:14px}
 .acts select{width:auto;margin:0;padding:8px;font-size:14px}
+#mv{position:fixed;inset:0;z-index:9;background:#0f172a99;display:flex;align-items:center;justify-content:center;padding:10px}
+.mvbox{background:#fff;border-radius:16px;padding:14px;width:100%;max-width:440px;max-height:96vh;overflow:auto;text-align:center}
+.mvpick{background:#ccfbf1;border:2px solid #0f766e;border-radius:12px;padding:10px;font-size:22px;font-weight:700;margin:8px 0}
+.mvhead{display:flex;justify-content:space-between;align-items:center}
+.mvgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:6px}
+.mvgrid b{font-size:12px}.mvgrid button{padding:10px 0;font-size:17px}.mvgrid button.on{background:#0f766e;color:#fff;font-weight:700}.mvgrid button:disabled{opacity:.3}
 [hidden]{display:none!important}#toast{position:fixed;bottom:76px;inset-inline:16px;background:#0f172a;color:#fff;padding:12px;border-radius:10px;text-align:center}
 </style>
 </head>
@@ -118,6 +124,15 @@ table{width:100%;border-collapse:collapse;margin-top:8px}td{padding:6px 2px;bord
   <button data-t="staff" id="staffTab" hidden>السكرتارية</button>
 </nav>
 <div id="toast" hidden></div>
+<div id="mv" hidden><div class="mvbox">
+  <b id="mvName"></b><div id="mvOld"></div>
+  <div class="mvpick" id="mvPick"></div>
+  <div class="chips"><button type="button" id="mvW1">بعد أسبوع</button><button type="button" id="mvW2">بعد أسبوعين</button></div>
+  <div class="mvhead"><button type="button" id="mvPrev">الشهر اللي فات</button><b id="mvMonth"></b><button type="button" id="mvNext">الشهر الجاي</button></div>
+  <div class="mvgrid" id="mvGrid"></div>
+  <button type="button" class="primary" id="mvOk">تأكيد</button>
+  <div class="chips"><button type="button" id="mvCancel">إلغاء</button></div>
+</div></div>
 
 <script type="module">
 import {initializeApp,deleteApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -416,6 +431,46 @@ $("#date").onchange=render;
 $("#todayBtn").onclick=()=>{$("#date").value=today();render()};
 $("#tomorrowBtn").onclick=()=>{$("#date").value=plus(1);render()};$("#search").oninput=render;
 
+// ===== شاشة تغيير الميعاد =====
+let mvApp,mvDate,mvView;
+const DAY_NAMES=["الأحد","الإثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
+const MONTH_NAMES=["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+const toDate=s=>{const [y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d)};
+const longDate=s=>{const d=toDate(s);return `${DAY_NAMES[d.getDay()]} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`};
+function paintMove(){
+  const y=mvView.getFullYear(), m=mvView.getMonth(), t=today();
+  $("#mvPick").textContent=longDate(mvDate);
+  $("#mvMonth").textContent=`${MONTH_NAMES[m]} ${y}`;
+  $("#mvPrev").disabled=iso(mvView)<=t;
+  // الأسبوع بيبدأ من السبت
+  let h=["سبت","أحد","اتنين","تلات","أربع","خميس","جمعة"].map(n=>`<b>${n}</b>`).join("")+"<span></span>".repeat((mvView.getDay()+1)%7);
+  for(let i=1,n=new Date(y,m+1,0).getDate();i<=n;i++){
+    const v=iso(new Date(y,m,i));
+    h+=`<button type="button" data-v="${v}" class="${v===mvDate?"on":""}"${v<t?" disabled":""}>${i}</button>`;
+  }
+  $("#mvGrid").innerHTML=h;
+}
+function pickMove(v){mvDate=v;const d=toDate(v);mvView=new Date(d.getFullYear(),d.getMonth(),1);paintMove()}
+function openMove(a){
+  mvApp=a;
+  $("#mvName").textContent=a.name;
+  $("#mvOld").textContent="ميعاده الحالي: "+longDate(a.date);
+  pickMove(a.date<today()?today():a.date);
+  $("#mv").hidden=false;
+}
+$("#mvGrid").onclick=e=>{const b=e.target.closest("button");if(b){mvDate=b.dataset.v;paintMove()}};
+$("#mvW1").onclick=()=>pickMove(plus(7));
+$("#mvW2").onclick=()=>pickMove(plus(14));
+$("#mvPrev").onclick=()=>{mvView.setMonth(mvView.getMonth()-1);paintMove()};
+$("#mvNext").onclick=()=>{mvView.setMonth(mvView.getMonth()+1);paintMove()};
+$("#mvCancel").onclick=()=>{$("#mv").hidden=true};
+$("#mvOk").onclick=()=>{
+  if(mvDate<today())return toast("اختار تاريخ من النهارده أو بعده");
+  updateDoc(ref(mvApp),{date:mvDate,contacted:""}).catch(fail);
+  $("#mv").hidden=true;
+  toast("الميعاد بقى "+longDate(mvDate));
+};
+
 $("main").addEventListener("click",e=>{
   const b=e.target.closest("button");if(!b)return;
   if(b.dataset.off){if(confirm("توقف الحساب ده؟"))deleteDoc(doc(db,"users",b.dataset.off)).catch(fail);return}
@@ -449,13 +504,7 @@ $("main").addEventListener("click",e=>{
     toast("اتعدلت البيانات");
   }
   if(act==="del"&&confirm(`حذف ميعاد ${a.name}؟`))deleteDoc(ref(a)).catch(fail);
-  if(act==="move"){
-    const v=prompt("التاريخ الجديد (يوم/شهر/سنة)",show(a.date));if(!v)return;
-    const m=v.replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).match(/^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s*$/);
-    const n=m&&new Date(+m[3],m[2]-1,+m[1]);
-    if(!n||n.getDate()!==+m[1]||iso(n)<today())return toast("التاريخ مش مظبوط");
-    updateDoc(ref(a),{date:iso(n),contacted:""}).catch(fail);
-  }
+  if(act==="move")openMove(a);
   if(act==="wa"){
     const br=BRANCHES[a.branch].name;
     const msg=state(a)==="missed"
