@@ -46,10 +46,11 @@ nav button{flex:1;border:0;border-radius:0;padding:14px 2px}nav button.on{color:
     <input id="item" placeholder="اسم الصنف (مثلاً ريجي ماكس)" list="items" required autocomplete="off">
     <datalist id="companies"></datalist><datalist id="items"></datalist>
     <label>تاريخ وصول الأوردر<input id="date" type="date" required></label>
-    <label>عدد العلب<input id="qty" type="number" min="1" step="1" inputmode="numeric" required></label>
-    <label>سعر العلبة قبل الخصم<input id="price" type="number" min="0" step="0.01" inputmode="decimal" required></label>
+    <label>الوحدة<select id="kind"><option value="علبة">علبة</option><option value="فايل">فايل</option></select></label>
+    <label><span id="lQty">عدد العلب</span><input id="qty" type="number" min="1" step="1" inputmode="numeric" required></label>
+    <label><span id="lPrice">سعر العلبة قبل الخصم</span><input id="price" type="number" min="0" step="0.01" inputmode="decimal" required></label>
     <label>نسبة الخصم %<input id="discount" type="number" min="0" max="100" step="0.01" inputmode="decimal" value="0"></label>
-    <label>قطور خدت كام علبة<input id="qq" type="number" min="0" step="1" inputmode="numeric" value="0"></label>
+    <label><span id="lQq">قطور خدت كام علبة</span><input id="qq" type="number" min="0" step="1" inputmode="numeric" value="0"></label>
     <label>بونص (اختياري)<input id="bonus" type="number" min="0" step="1" inputmode="numeric"></label>
     <label>منهم لقطور<input id="bq" type="number" min="0" step="1" inputmode="numeric"></label>
     <label>نبهني لو مادفعتش بعد كام يوم (سيبها فاضية لو الشركة سايباك براحتك)<input id="alert" type="number" min="1" step="1" inputmode="numeric"></label>
@@ -98,6 +99,7 @@ const app=initializeApp(firebaseConfig,"meds"), auth=getAuth(app);
 const db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
 let orders=[], unsub=null, editing=null;
 
+const many=k=>k==="فايل"?"الفايلات":"العلب";
 const WHO={qutour:"قطور",hamdy:"حمدي"};
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const today=()=>iso(new Date());
@@ -128,24 +130,27 @@ const late=o=>!o.off&&o.alert&&calc(o).left>0&&age(o)>=o.alert;
 
 function readForm(){
   const n=id=>+$("#"+id).value||0;
-  return {company:clean($("#company").value),item:clean($("#item").value),date:$("#date").value,qty:n("qty"),price:n("price"),discount:n("discount"),
+  return {kind:$("#kind").value,company:clean($("#company").value),item:clean($("#item").value),date:$("#date").value,qty:n("qty"),price:n("price"),discount:n("discount"),
     qq:n("qq"),bonus:n("bonus"),bq:n("bq"),alert:n("alert"),note:$("#note").value.trim()};
 }
 function preview(){
   const o=readForm(), c=calc(o);
+  $("#lQty").textContent="عدد "+many(o.kind);
+  $("#lPrice").textContent=`سعر ${o.kind==="فايل"?"الفايل":"العلبة"} قبل الخصم`;
+  $("#lQq").textContent=`قطور خدت كام ${o.kind}`;
   $("#calc").hidden=!(o.qty&&o.price);
-  $("#calc").innerHTML=`العلبة بعد الخصم: <b>${money(c.unit)}</b><br>الإجمالي: <b>${money(c.total)}</b><br>قطور (${o.qq} علبة): <b>${money(c.qShare)}</b><br>حمدي (${o.qty-o.qq} علبة): <b>${money(c.hShare)}</b>`;
+  $("#calc").innerHTML=`${o.kind==="فايل"?"الفايل":"العلبة"} بعد الخصم: <b>${money(c.unit)}</b><br>الإجمالي: <b>${money(c.total)}</b><br>قطور (${o.qq} ${o.kind}): <b>${money(c.qShare)}</b><br>حمدي (${o.qty-o.qq} ${o.kind}): <b>${money(c.hShare)}</b>`;
 }
-const NAMES={company:"الشركة",item:"الصنف",date:"التاريخ",qty:"العدد",price:"السعر",discount:"الخصم",qq:"علب قطور",bonus:"البونص",bq:"بونص قطور",alert:"مهلة التنبيه",note:"الملحوظة"};
+const NAMES={company:"الشركة",item:"الصنف",kind:"الوحدة",date:"التاريخ",qty:"العدد",price:"السعر",discount:"الخصم",qq:"كمية قطور",bonus:"البونص",bq:"بونص قطور",alert:"مهلة التنبيه",note:"الملحوظة"};
 function resetForm(){editing=null;$("#form").reset();$("#date").value=today();$("#formTitle").textContent="أوردر جديد";$("#save").textContent="حفظ الأوردر";$("#cancelEdit").hidden=true;preview()}
 
 $("#form").onsubmit=e=>{
   e.preventDefault();
   const o=readForm();
   if(!o.company||!o.item)return toast("اكتب الشركة والصنف");
-  if(!Number.isInteger(o.qty)||o.qty<1)return toast("عدد العلب مش مظبوط");
+  if(!Number.isInteger(o.qty)||o.qty<1)return toast(`عدد ${many(o.kind)} مش مظبوط`);
   if(o.price<0||o.discount<0||o.discount>100)return toast("راجع السعر والخصم");
-  if(o.qq<0||o.qq>o.qty)return toast("علب قطور أكتر من الأوردر");
+  if(o.qq<0||o.qq>o.qty)return toast("كمية قطور أكتر من الأوردر");
   if(o.bq<0||o.bq>o.bonus)return toast("بونص قطور أكتر من البونص");
   if(editing){
     const old=orders.find(x=>x.id===editing), c=calc({...old,...o});
@@ -159,7 +164,7 @@ $("#form").onsubmit=e=>{
   }
   resetForm();tab("orders");
 };
-$("#form").oninput=preview;
+$("#form").oninput=preview;$("#kind").onchange=preview;
 $("#cancelEdit").onclick=()=>{resetForm();tab("orders")};
 // مهلة التنبيه بتيجي من آخر أوردر لنفس الشركة
 $("#company").onchange=()=>{if(editing)return;const last=orders.filter(o=>o.company===clean($("#company").value)).sort((a,b)=>b.date.localeCompare(a.date))[0];if(last)$("#alert").value=last.alert||""};
@@ -175,9 +180,9 @@ function card(o){
   }).join("");
   return `<div class="card ${cls}"><b>${esc(o.item)}</b> — ${label}
   <small>${esc(o.company)} · وصل ${show(o.date)}${late(o)?` · ⚠️ بقاله ${age(o)} يوم`:""}</small>
-  <small>${o.qty} علبة${o.bonus?` + ${o.bonus} بونص`:""} · ${money(o.price)} · خصم ${o.discount}% · الإجمالي <b>${money(c.total)}</b></small>
-  <small>قطور ${o.qq}${o.bq?`+${o.bq}`:""} علبة: ${money(c.qShare)} (باقي ${money(c.qLeft)})</small>
-  <small>حمدي ${o.qty-o.qq}${o.bonus-o.bq>0?`+${o.bonus-o.bq}`:""} علبة: ${money(c.hShare)} (باقي ${money(c.hLeft)})</small>
+  <small>${o.qty} ${o.kind}${o.bonus?` + ${o.bonus} بونص`:""} · ${money(o.price)} · خصم ${o.discount}% · الإجمالي <b>${money(c.total)}</b></small>
+  <small>قطور ${o.qq}${o.bq?`+${o.bq}`:""} ${o.kind}: ${money(c.qShare)} (باقي ${money(c.qLeft)})</small>
+  <small>حمدي ${o.qty-o.qq}${o.bonus-o.bq>0?`+${o.bonus-o.bq}`:""} ${o.kind}: ${money(c.hShare)} (باقي ${money(c.hLeft)})</small>
   ${c.owed>0&&!o.off?`<small><b>قطور عليها لحمدي ${money(c.owed)}</b></small>`:""}
   ${o.note?`<small>📝 ${esc(o.note)}</small>`:""}${pays}
   <div class="acts">${o.off?btn("restore","رجّع الأوردر"):
@@ -246,8 +251,8 @@ function render(){
     <small>دفعه حمدي ${money(sum(pays.filter(p=>p.by==="hamdy"),p=>p.amount))} · دفعته قطور ${money(sum(pays.filter(p=>p.by==="qutour"),p=>p.amount))}</small></div>`+
     [...new Set(mine.map(o=>o.company))].sort().map(n=>{
       const co=mine.filter(o=>o.company===n);
-      return `<div class="card part"><b>${esc(n)}</b><small>قيمة الأوردرات ${money(sum(co,o=>calc(o).total))}</small><table><tr><th>الصنف</th><th>علب</th><th>بونص</th><th>قطور</th><th>حمدي</th></tr>${
-        [...new Set(co.map(o=>o.item))].map(i=>{const r=co.filter(o=>o.item===i);return `<tr><td>${esc(i)}</td><td>${sum(r,o=>o.qty)}</td><td>${sum(r,o=>o.bonus)}</td><td>${sum(r,o=>o.qq+o.bq)}</td><td>${sum(r,o=>o.qty-o.qq+o.bonus-o.bq)}</td></tr>`}).join("")}</table></div>`;
+      return `<div class="card part"><b>${esc(n)}</b><small>قيمة الأوردرات ${money(sum(co,o=>calc(o).total))}</small><table><tr><th>الصنف</th><th>الوحدة</th><th>العدد</th><th>بونص</th><th>قطور</th><th>حمدي</th></tr>${
+        [...new Set(co.map(o=>o.item+"|"+o.kind))].map(key=>{const r=co.filter(o=>o.item+"|"+o.kind===key);return `<tr><td>${esc(r[0].item)}</td><td>${r[0].kind}</td><td>${sum(r,o=>o.qty)}</td><td>${sum(r,o=>o.bonus)}</td><td>${sum(r,o=>o.qq+o.bq)}</td><td>${sum(r,o=>o.qty-o.qq+o.bonus-o.bq)}</td></tr>`}).join("")}</table></div>`;
     }).join("");
 }
 $("#fCompany").onchange=$("#fStatus").onchange=$("#year").onchange=render;
@@ -257,7 +262,7 @@ $("#export").onclick=async()=>{
     if(!orders.length)return toast("مفيش داتا لسه");
     const X=await import("https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs"), book=X.utils.book_new();
     const add=(name,rows)=>X.utils.book_append_sheet(book,X.utils.json_to_sheet(rows),name);
-    add("الأوردرات",orders.map(o=>{const c=calc(o);return {"الشركة":o.company,"الصنف":o.item,"التاريخ":show(o.date),"العدد":o.qty,"البونص":o.bonus,"السعر":o.price,"الخصم %":o.discount,"الإجمالي":c.total,"علب قطور":o.qq,"نصيب قطور":c.qShare,"نصيب حمدي":c.hShare,"الباقي":c.left,"قطور عليها لحمدي":c.owed,"ملغي":o.off?"أيوه":"","ملحوظة":o.note}}));
+    add("الأوردرات",orders.map(o=>{const c=calc(o);return {"الشركة":o.company,"الصنف":o.item,"الوحدة":o.kind,"التاريخ":show(o.date),"العدد":o.qty,"البونص":o.bonus,"السعر":o.price,"الخصم %":o.discount,"الإجمالي":c.total,"كمية قطور":o.qq,"نصيب قطور":c.qShare,"نصيب حمدي":c.hShare,"الباقي":c.left,"قطور عليها لحمدي":c.owed,"ملغي":o.off?"أيوه":"","ملحوظة":o.note}}));
     add("الدفعات",orders.flatMap(o=>(o.payments||[]).map(p=>({"الشركة":o.company,"الصنف":o.item,"التاريخ":show(p.date),"النوع":p.type==="back"?"قطور ردّت":"دفعة","مين دفع":WHO[p.by]||"قطور","عن":WHO[p.of]||"حمدي","المبلغ":p.amount,"ملغية":p.off||o.off?"أيوه":"","ملحوظة":p.note}))));
     add("سجل التعديلات",orders.flatMap(o=>(o.history||[]).map(h=>({"الشركة":o.company,"الصنف":o.item,"الوقت":when(h.at),"التعديل":h.text}))));
     book.Workbook={Views:[{RTL:true}]};
@@ -275,7 +280,7 @@ onAuthStateChanged(auth,user=>{
   if(!user){$("#login").hidden=false;return}
   if(user.email.toLowerCase()!==ADMIN_EMAIL){toast("الحساب ده مش مسموح له");return signOut(auth)}
   $("#nav").hidden=$("#out").hidden=false;$("#trial").hidden=!TRIAL;
-  unsub=onSnapshot(collection(db,COL),s=>{orders=s.docs.map(d=>({...d.data(),id:d.id}));render()},fail);
+  unsub=onSnapshot(collection(db,COL),s=>{orders=s.docs.map(d=>({kind:"علبة",...d.data(),id:d.id}));render()},fail);
   tab("add");
 });
 </script>
