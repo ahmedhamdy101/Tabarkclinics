@@ -166,7 +166,7 @@ $("#company").onchange=()=>{if(editing)return;const last=orders.filter(o=>o.comp
 
 function card(o){
   const c=calc(o), cls=o.off?"off":c.left<=0?"done":c.qPaid+c.hPaid>0?"part":"";
-  const label=o.off?"ملغي":c.left<=0?"مدفوع ✅":c.qPaid+c.hPaid>0?"مدفوع جزء":"بريبيد (لسه)";
+  const label=o.off?"ملغي":c.left<=0?"مدفوع ✅":c.qPaid+c.hPaid>0?"مدفوع جزء":"Unpaid";
   const btn=(a,t)=>`<button data-a="${a}" data-id="${o.id}">${t}</button>`;
   const pays=(o.payments||[]).map((p,i)=>{
     const t=p.type==="back"?`قطور ردّت لحمدي ${money(p.amount)}`:`${WHO[p.by]} دفع ${money(p.amount)}${p.by!==p.of?" عن "+WHO[p.of]:""}`;
